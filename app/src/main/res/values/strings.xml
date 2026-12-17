@@ -1,0 +1,127 @@
+<resources>
+    <string name="app_name">Olive &amp; Vine</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_mindful_ai">Mindful AI</string>
+    <string name="nav_breathe">Breathe</string>
+    <string name="nav_resources">Resources</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- Common -->
+    <string name="action_back">Back</string>
+    <string name="action_notifications">Notifications</string>
+    <string name="action_close">Close</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="ai_sample_notice">Sample AI guidance active — enable Firebase to connect live Gemini AI.</string>
+
+    <!-- Home Dashboard -->
+    <string name="home_greeting_morning">Good Morning</string>
+    <string name="home_greeting_afternoon">Good Afternoon</string>
+    <string name="home_greeting">Good Evening</string>
+    <string name="home_subtitle">Take a slow breath and settle into your space.</string>
+    <string name="home_start_breathing">Start Breathing Session</string>
+    <string name="home_soundscape_card_title">AI Soundscape &amp; Breath</string>
+    <string name="home_soundscape_card_desc">Describe a calm place for custom pacing and ambient sound</string>
+    <string name="home_mindful_minutes">Mindful Minutes</string>
+    <string name="home_social_score">Social Wellbeing</string>
+    <string name="home_daily_quote_label">Daily Reflection</string>
+    <string name="home_gratitude_section">Today\'s Gratitude</string>
+    <string name="home_appointments_section">Upcoming Care</string>
+    <string name="home_see_all">See All</string>
+    <string name="streak_title">Daily Mindfulness Streak</string>
+    <string name="streak_day_singular">Day Streak</string>
+    <string name="streak_day_plural">Day Streak</string>
+    <string name="streak_best_label">Best</string>
+    <string name="streak_habit_breathe">Breathe</string>
+    <string name="streak_habit_gratitude">Gratitude</string>
+    <string name="streak_habit_pause">Mindful Pause</string>
+    <string name="streak_complete_subtitle">All 3 daily rituals complete — wonderful consistency!</string>
+    <string name="streak_keep_going_subtitle">Keep your calm momentum alive today.</string>
+
+    <!-- Soundscape & Breathing -->
+    <string name="soundscape_write_anything">Write anything!</string>
+    <string name="soundscape_prompt_placeholder">Describe a calming scene...</string>
+    <string name="soundscape_generate">Generate</string>
+    <string name="soundscape_generating">Crafting your breath cadence...</string>
+    <string name="breathing_inhale">Breathe In...</string>
+    <string name="breathing_hold">Hold...</string>
+    <string name="breathing_exhale">Breathe out...</string>
+    <string name="breathing_rest">Rest...</string>
+    <string name="breathing_paused">Paused</string>
+    <string name="breathing_end_session">End Session</string>
+    <string name="breathing_ai_coach_label">AI Breath Coach</string>
+    <string name="breathing_haptic_timer_label">Haptic Timer</string>
+    <string name="breathing_complete_title">Good Job, Shinomiya!</string>
+    <string name="breathing_complete_subtitle">You\'ve completed your 10-minute mindfulness session.</string>
+    <string name="breathing_complete_cta">Complete</string>
+    <string name="breathing_view_metrics">View Key Metrics</string>
+    <string name="metrics_title">Session Detail</string>
+    <string name="metrics_total_mindful">Total mindful minutes</string>
+    <string name="metrics_key_metrics">Key Metrics</string>
+    <string name="metrics_total_duration">Total duration</string>
+    <string name="metrics_soundscape">Soundscape</string>
+    <string name="metrics_early_end">Early End</string>
+    <string name="metrics_pause_events">Pause Events</string>
+    <string name="metrics_disruption">Disruption</string>
+    <string name="metrics_trend">Stress Trend</string>
+
+    <!-- Gratefulness & Quotes -->
+    <string name="gratefulness_title">Gratefulness</string>
+    <string name="gratefulness_history">Gratitude History</string>
+    <string name="gratefulness_log_title">Log Gratitude</string>
+    <string name="gratefulness_field_1">Today, I\'m grateful for</string>
+    <string name="gratefulness_field_2">Small thing I appreciate</string>
+    <string name="gratefulness_field_3">I\'m thankful for</string>
+    <string name="gratefulness_hint_1">Sunshine</string>
+    <string name="gratefulness_hint_2">Morning Coffee</string>
+    <string name="gratefulness_hint_3">My Best Friend</string>
+    <string name="quote_details_title">Quote Details</string>
+    <string name="quote_new_reflection">New Reflection</string>
+
+    <!-- Social Wellbeing -->
+    <string name="social_wellbeing_title">Social Wellbeing</string>
+    <string name="social_connected_subtitle">Connected and supported</string>
+    <string name="social_checkin_title">Log Social Check-In</string>
+
+    <!-- Appointments, Video & Chat -->
+    <string name="appointments_title">Therapist Appointment</string>
+    <string name="appointments_empty_title">You don\'t have any appointment for today.</string>
+    <string name="appointments_empty_subtitle">Let\'s add a new one to support your mental wellbeing.</string>
+    <string name="appointments_explore_cta">Explore Therapist</string>
+    <string name="appointments_reschedule">Reschedule</string>
+    <string name="appointments_book_title">Book a Specialist</string>
+    <string name="chat_title">Mindful AI</string>
+    <string name="chat_subtitle">Empathetic Wellness Companion</string>
+    <string name="chat_input_hint">Type to start chatting...</string>
+    <string name="video_call_end">End Call</string>
+
+    <!-- Profile Appearance & Theme Picker -->
+    <string name="settings_appearance_title">Appearance &amp; Theme</string>
+    <string name="settings_appearance_subtitle">Warm Alabaster, Earth Mocha &amp; Material You dynamic palettes</string>
+    <string name="settings_dynamic_color_title">Material You Dynamic Color</string>
+    <string name="settings_dynamic_color_desc">Adapt accents to your Android wallpaper seed colors</string>
+    <string name="settings_dynamic_color_fallback">Switches seamlessly between warm editorial light and espresso dark</string>
+    <string name="settings_earthy_palettes_title">Curated Earthy Palettes</string>
+    <string name="settings_haptics_title">Tactile Haptic Feedback</string>
+    <string name="settings_haptics_desc">Smooth vibration cues for taps, breathing transitions, and celebrations</string>
+    <string name="settings_theme_sheet_title">Theme &amp; Color Palette</string>
+
+    <!-- Ambient Soundscapes Player & Volume Mixer -->
+    <string name="mixer_title">Ambient Soundscapes</string>
+    <string name="mixer_subtitle">Layer looping nature sounds for calm focus &amp; mindfulness</string>
+    <string name="mixer_curated_scenes">Curated Nature Mixes</string>
+    <string name="mixer_layers_title">Nature Volume Mixer</string>
+    <string name="mixer_master_volume">Master Volume</string>
+    <string name="mixer_sleep_timer">Loop &amp; Sleep Timer</string>
+    <string name="mixer_open_cta">Open Mixer</string>
+    <string name="mixer_sheet_title">Live Soundscape Mixer</string>
+    <string name="mini_player_pause">Pause ambient soundscape</string>
+    <string name="mini_player_mute">Mute ambient soundscape</string>
+    <string name="mini_player_unmute">Unmute ambient soundscape</string>
+    <string name="quote_share_chooser_title">Share daily reflection</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_undo">Undo</string>
+    <string name="gratitude_deleted_snackbar">Gratitude entry removed</string>
+</resources>

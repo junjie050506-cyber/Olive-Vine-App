@@ -1,19 +1,25 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -141,7 +147,9 @@ fun AmbientMiniPlayerBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // Animated 3-bar nature audio visualizer badge trimmed in Honey Gold
+                        // Animated 5-bar nature audio visualizer badge synced to live soundscape energy
+                        val activeEnergy = ((mixerState.masterVolume * 0.72f) +
+                            (mixerState.activeLayerCount.coerceIn(1, 6) / 6f) * 0.28f).coerceIn(0.28f, 1f)
                         Surface(
                             shape = CircleShape,
                             color = colors.warmSandText.copy(alpha = 0.14f),
@@ -151,6 +159,7 @@ fun AmbientMiniPlayerBar(
                             Box(contentAlignment = Alignment.Center) {
                                 MiniAudioEqualizer(
                                     isAnimating = mixerState.isPlaying && !mixerState.isMuted,
+                                    audioEnergy = activeEnergy,
                                     barColor = colors.honeyGold,
                                     secondaryBarColor = colors.sage,
                                 )
@@ -208,14 +217,19 @@ fun AmbientMiniPlayerBar(
                             animationSpec = tween(200),
                             label = "mini_player_mute_border",
                         )
-                        IconButton(
-                            onClick = {
-                                haptics.onToggle(isOn = mixerState.isMuted)
-                                onToggleMute()
-                            },
+                        Box(
                             modifier = Modifier
                                 .size(48.dp)
+                                .serenePressClickable(
+                                    pressedScale = 0.90f,
+                                    clipShape = CircleShape,
+                                    onClick = {
+                                        haptics.onToggle(isOn = mixerState.isMuted)
+                                        onToggleMute()
+                                    },
+                                )
                                 .testTag("ambient_mini_player_mute"),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Surface(
                                 shape = CircleShape,
@@ -224,18 +238,27 @@ fun AmbientMiniPlayerBar(
                                 modifier = Modifier.size(38.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (mixerState.isMuted) {
-                                            Icons.AutoMirrored.Rounded.VolumeOff
-                                        } else {
-                                            Icons.AutoMirrored.Rounded.VolumeUp
+                                    AnimatedContent(
+                                        targetState = mixerState.isMuted,
+                                        transitionSpec = {
+                                            (scaleIn(spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium), initialScale = 0.65f) + fadeIn(tween(150)))
+                                                .togetherWith(scaleOut(tween(120), targetScale = 0.7f) + fadeOut(tween(120)))
                                         },
-                                        contentDescription = stringResource(
-                                            if (mixerState.isMuted) R.string.mini_player_unmute else R.string.mini_player_mute,
-                                        ),
-                                        tint = muteTint,
-                                        modifier = Modifier.size(19.dp),
-                                    )
+                                        label = "mini_player_mute_icon",
+                                    ) { muted ->
+                                        Icon(
+                                            imageVector = if (muted) {
+                                                Icons.AutoMirrored.Rounded.VolumeOff
+                                            } else {
+                                                Icons.AutoMirrored.Rounded.VolumeUp
+                                            },
+                                            contentDescription = stringResource(
+                                                if (muted) R.string.mini_player_unmute else R.string.mini_player_mute,
+                                            ),
+                                            tint = muteTint,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -281,12 +304,13 @@ fun AmbientMiniPlayerBar(
 @Composable
 private fun MiniAudioEqualizer(
     isAnimating: Boolean,
+    audioEnergy: Float = 1f,
     barColor: Color,
     secondaryBarColor: Color = barColor,
 ) {
     val activeBlend by animateFloatAsState(
-        targetValue = if (isAnimating) 1f else 0f,
-        animationSpec = tween(durationMillis = 320),
+        targetValue = if (isAnimating) audioEnergy.coerceIn(0.25f, 1f) else 0f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
         label = "mini_eq_blend",
     )
     val infinite = rememberInfiniteTransition(label = "mini_player_eq")

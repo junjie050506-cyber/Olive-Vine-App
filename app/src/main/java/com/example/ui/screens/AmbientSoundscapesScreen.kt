@@ -1169,9 +1169,15 @@ private fun SereneTactileSlider(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isDragged by interactionSource.collectIsDraggedAsState()
+    val animatedGlideValue by animateFloatAsState(
+        targetValue = value,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow),
+        label = "serene_slider_glide_value",
+    )
+    val displayValue = if (isDragged) value else animatedGlideValue
     val thumbScale by animateFloatAsState(
-        targetValue = if (isDragged) 1.15f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isDragged) 1.22f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
         label = "serene_slider_thumb_scale",
     )
     val sliderColors = SliderDefaults.colors(
@@ -1183,7 +1189,7 @@ private fun SereneTactileSlider(
     )
 
     Slider(
-        value = value,
+        value = displayValue,
         onValueChange = onValueChange,
         valueRange = 0f..1f,
         interactionSource = interactionSource,
@@ -1561,14 +1567,84 @@ private fun NatureLayerSliderCard(
         label = "layer_badge_bg",
     )
 
+    val smoothWaveEnergy by animateFloatAsState(
+        targetValue = if (isActive) volume.coerceIn(0.15f, 1f) else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "layer_wave_energy",
+    )
+    var layerWavePhase by remember { mutableFloatStateOf(layer.ordinal * 1.1f) }
+    LaunchedEffect(isActive) {
+        if (!isActive) return@LaunchedEffect
+        var lastNanos = 0L
+        val twoPi = (2.0 * PI).toFloat()
+        val speed = 1.6f + (layer.ordinal % 3) * 0.45f
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    layerWavePhase = (layerWavePhase + dt * speed) % twoPi
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = cardSurfaceColor,
-        border = BorderStroke(if (isActive) 1.25.dp else 1.dp, borderColor),
+        border = BorderStroke(if (isActive) 1.5.dp else 1.dp, borderColor),
+        shadowElevation = if (isActive && !colors.isDarkCanvas) 2.dp else 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("mixer_layer_card_${layer.name.lowercase()}"),
     ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle reactive per-layer ambient wave ribbon scaled in real time by slider volume
+            if (smoothWaveEnergy > 0.01f) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val baseY = h * 0.82f
+                    val amp = (h * 0.14f) * smoothWaveEnergy
+                    val wavePath = Path()
+                    val fillPath = Path()
+                    val samples = 28
+                    for (s in 0..samples) {
+                        val u = s.toFloat() / samples.toFloat()
+                        val x = u * w
+                        val env = sin(u * PI).toFloat()
+                        val y = baseY +
+                            (sin(u * 3.2f * PI + layerWavePhase) * 0.65 +
+                                sin(u * 5.6f * PI - layerWavePhase * 1.35f) * 0.35).toFloat() * amp * env
+                        if (s == 0) {
+                            wavePath.moveTo(x, y)
+                            fillPath.moveTo(x, h)
+                            fillPath.lineTo(x, y)
+                        } else {
+                            wavePath.lineTo(x, y)
+                            fillPath.lineTo(x, y)
+                        }
+                    }
+                    fillPath.lineTo(w, h)
+                    fillPath.close()
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                sliderTrackAccent.copy(alpha = 0.12f * smoothWaveEnergy),
+                                Color.Transparent,
+                            ),
+                            startY = baseY - amp,
+                            endY = h,
+                        ),
+                    )
+                    drawPath(
+                        path = wavePath,
+                        color = sliderTrackAccent.copy(alpha = 0.24f * smoothWaveEnergy),
+                        style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            }
         Column(
             modifier = Modifier.padding(
                 horizontal = 16.dp,
@@ -1670,8 +1746,14 @@ private fun NatureLayerSliderCard(
                 onValueChange = { next ->
                     val bucket = (next * 10f).roundToInt()
                     if (bucket != lastHapticStep) {
+                        val prevBucket = lastHapticStep
                         lastHapticStep = bucket
-                        haptics.onSliderStep()
+                        when {
+                            bucket == 0 && prevBucket > 0 -> haptics.onToggle(isOn = false)
+                            bucket == 10 && prevBucket < 10 -> haptics.onConfirm()
+                            bucket == 5 -> haptics.onSegmentSelect()
+                            else -> haptics.onSliderStep()
+                        }
                     }
                     onVolumeChange(next)
                 },
@@ -1691,6 +1773,7 @@ private fun NatureLayerSliderCard(
                     .fillMaxWidth()
                     .testTag("mixer_slider_${layer.name.lowercase()}"),
             )
+        }
         }
     }
 }

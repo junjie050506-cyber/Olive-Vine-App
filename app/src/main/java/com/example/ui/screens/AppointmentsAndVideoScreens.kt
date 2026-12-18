@@ -6,14 +6,19 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -122,6 +127,7 @@ import com.example.ui.components.HorizontalWeekStrip
 import com.example.ui.components.OliveVineOrnamentalDivider
 import com.example.ui.components.OliveVineWatercolorWaveHeader
 import com.example.ui.components.SelfViewPiPCanvasIllustration
+import com.example.ui.components.SerenePullToRefreshBox
 import com.example.ui.components.SereneScrollAwareTopDivider
 import com.example.ui.components.SereneSheetDragHandle
 import com.example.ui.components.SereneSnackbarHost
@@ -148,17 +154,13 @@ private data class SpecialistOption(
 )
 
 private val SPECIALISTS = listOf(
-    SpecialistOption("Dr. Jamie F. Jones", "CBT Therapist", 4.8f, "Cognitive Calm & Focus", 0),
-    SpecialistOption("Dr. Saylor Vance", "Neurologist", 4.8f, "Sleep Architecture Check-in", 1),
-    SpecialistOption("Dr. Hannah Lector", "Certified Psychiatrist", 4.9f, "Mindful Stress & Grounding", 2),
-    SpecialistOption("Dr. Julian Park", "Mindfulness Coach", 4.8f, "Breathwork & Emotional Reset", 3),
+    SpecialistOption("Lalitha Manoharan", "Clinical Therapist", 4.9f, "Mindful Stress & Grounding", 2),
 )
 
 @Composable
 fun TherapistAppointmentsScreen(
     viewModel: SereneViewModel,
     onBack: () -> Unit,
-    onStartVideoCall: () -> Unit,
     onOpenChat: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -190,7 +192,6 @@ fun TherapistAppointmentsScreen(
 
             AppointmentsContent(
                 viewModel = viewModel,
-                onStartVideoCall = onStartVideoCall,
                 snackbarHostState = snackbarHostState,
                 modifier = Modifier.weight(1f),
             )
@@ -214,7 +215,6 @@ fun TherapistAppointmentsScreen(
 @Composable
 fun AppointmentsContent(
     viewModel: SereneViewModel,
-    onStartVideoCall: () -> Unit,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     bottomInsetPadding: Dp = 0.dp,
@@ -260,7 +260,12 @@ fun AppointmentsContent(
         }
     }
 
-    Box(
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+
+    SerenePullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = viewModel::refreshAppData,
+        indicatorStatusBarPadding = false,
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -394,17 +399,26 @@ fun AppointmentsContent(
             SereneScrollAwareTopDivider(scrolled = isBodyScrolled)
 
             AnimatedContent(
-                targetState = showEmptyState,
+                targetState = selectedDayKey to showEmptyState,
                 transitionSpec = {
-                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                        scaleIn(
-                            initialScale = 0.98f,
-                            animationSpec = tween(260, easing = FastOutSlowInEasing),
-                        )) togetherWith fadeOut(tween(180, easing = FastOutSlowInEasing))
+                    val dayChanged = initialState.first != targetState.first
+                    if (dayChanged) {
+                        val direction = if (targetState.first > initialState.first) 1 else -1
+                        (slideInHorizontally(
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                        ) { it / 5 * direction } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(180)) { -it / 5 * direction } + fadeOut(tween(160)))
+                    } else {
+                        (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.98f,
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            )) togetherWith fadeOut(tween(180, easing = FastOutSlowInEasing))
+                    }
                 },
                 label = "appointments_empty_or_timeline",
                 modifier = Modifier.weight(1f),
-            ) { isEmpty ->
+            ) { (_, isEmpty) ->
             if (isEmpty) {
                 Column(
                     modifier = Modifier
@@ -629,10 +643,6 @@ fun AppointmentsContent(
                                                     reschedulingTarget = appt
                                                 },
                                                 onCancel = { handleCancelWithUndo(appt) },
-                                                onVideoCall = {
-                                                    haptics.onConfirm()
-                                                    onStartVideoCall()
-                                                },
                                             )
                                         }
                                     }
@@ -902,6 +912,7 @@ fun AppointmentsContent(
                                 initials = spec.name.split(" ").takeLast(2).mapNotNull { it.firstOrNull() }.joinToString(""),
                                 colorIndex = spec.avatarColorIndex,
                                 size = 42.dp,
+                                drawableRes = R.drawable.lalitha_manoharan_portrait,
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -1044,7 +1055,6 @@ private fun AppointmentTimelineCard(
     appointment: AppointmentEntity,
     onReschedule: () -> Unit,
     onCancel: () -> Unit,
-    onVideoCall: () -> Unit,
 ) {
     val colors = SereneTheme.colors
     Surface(
@@ -1081,6 +1091,7 @@ private fun AppointmentTimelineCard(
                         initials = appointment.doctorName.split(" ").takeLast(2).mapNotNull { it.firstOrNull() }.joinToString(""),
                         colorIndex = appointment.avatarColorIndex,
                         size = 42.dp,
+                        drawableRes = R.drawable.lalitha_manoharan_portrait,
                     )
                     Column(
                         modifier = Modifier.weight(1f),
@@ -1159,7 +1170,35 @@ private fun AppointmentTimelineCard(
                     )
                 }
 
-                // Accessible 48dp touch targets for Reschedule, Video Call, and Cancel actions
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.aquaSage.copy(alpha = if (colors.isDarkCanvas) 0.14f else 0.28f),
+                    border = BorderStroke(0.75.dp, colors.sage.copy(alpha = 0.42f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = null,
+                            tint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Lalitha Manoharan will contact you via video call at session time",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // Accessible 48dp touch targets for Reschedule and Cancel actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1194,51 +1233,26 @@ private fun AppointmentTimelineCard(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.oliveGreen,
-                            border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.72f)),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .serenePressClickable(
-                                    pressedScale = 0.93f,
-                                    clipShape = CircleShape,
-                                    onClick = onVideoCall,
-                                )
-                                .testTag("appointment_video_${appointment.id}"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Videocam,
-                                    contentDescription = "Join video consultation",
-                                    tint = colors.boneWhite,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.softLilac.copy(alpha = if (colors.isDarkCanvas) 0.18f else 0.44f),
-                            border = BorderStroke(1.dp, colors.lavender.copy(alpha = 0.62f)),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .serenePressClickable(
-                                    pressedScale = 0.93f,
-                                    clipShape = CircleShape,
-                                    onClick = onCancel,
-                                )
-                                .testTag("appointment_delete_${appointment.id}"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Cancel appointment",
-                                    tint = if (colors.isDarkCanvas) colors.lavender else colors.deepPlum,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.softLilac.copy(alpha = if (colors.isDarkCanvas) 0.18f else 0.44f),
+                        border = BorderStroke(1.dp, colors.lavender.copy(alpha = 0.62f)),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .serenePressClickable(
+                                pressedScale = 0.93f,
+                                clipShape = CircleShape,
+                                onClick = onCancel,
+                            )
+                            .testTag("appointment_delete_${appointment.id}"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Cancel appointment",
+                                tint = if (colors.isDarkCanvas) colors.lavender else colors.deepPlum,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
@@ -1251,7 +1265,7 @@ private fun AppointmentTimelineCard(
 fun VideoConsultationScreen(
     onEndCall: () -> Unit,
     onOpenSupportChat: () -> Unit,
-    displayName: String = "Shinomiya",
+    displayName: String = "Friend",
 ) {
     BackHandler(onBack = onEndCall)
     KeepScreenOnEffect()
@@ -1283,6 +1297,25 @@ fun VideoConsultationScreen(
         ),
         label = "video_live_dot_alpha",
     )
+    val voiceWavePhase by liveInfinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.2831855f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "video_voice_wave_phase",
+    )
+    val animatedVolume by animateFloatAsState(
+        targetValue = volumeLevel,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "video_volume_smooth",
+    )
+    val voiceActivityLevel by animateFloatAsState(
+        targetValue = if (micMuted) 0f else (0.35f + animatedVolume * 0.65f),
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+        label = "video_voice_activity_level",
+    )
 
     val mins = elapsedSeconds / 60
     val secs = elapsedSeconds % 60
@@ -1292,8 +1325,12 @@ fun VideoConsultationScreen(
         val isCompactHeight = maxHeight < 560.dp
         val isExpandedWidth = maxWidth >= 600.dp
 
-        // Bespoke Jetpack Compose Canvas illustrated specialist studio scene
-        SpecialistPortraitCanvasIllustration(
+        // Full-bleed specialist portrait in video consultation
+        Image(
+            painter = painterResource(id = R.drawable.lalitha_manoharan_portrait),
+            contentDescription = "Lalitha Manoharan",
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -1320,7 +1357,7 @@ fun VideoConsultationScreen(
             verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 4.dp else 6.dp),
         ) {
             Text(
-                text = "Dr. Hannah Lector",
+                text = "Lalitha Manoharan",
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = FrauncesFontFamily,
                     fontWeight = FontWeight.SemiBold,
@@ -1329,7 +1366,7 @@ fun VideoConsultationScreen(
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = "Certified Psychiatrist",
+                text = "Clinical Therapist",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.cream.copy(alpha = 0.88f),
             )
@@ -1357,6 +1394,26 @@ fun VideoConsultationScreen(
                         ),
                         color = colors.cream,
                     )
+                    // Subtle live voice-activity waveform synced to mic & volume
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        val waveMultipliers = listOf(0.55f, 1.0f, 0.72f)
+                        waveMultipliers.forEachIndexed { idx, amp ->
+                            val wave = (0.5f + 0.5f * kotlin.math.sin(voiceWavePhase + idx * 1.35f).toFloat())
+                            val barHeight = (3.5f + (7.5f * amp * wave * voiceActivityLevel)).dp
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .height(barHeight)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (micMuted) colors.warmStone.copy(alpha = 0.45f) else colors.honeyGold,
+                                    ),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1409,7 +1466,7 @@ fun VideoConsultationScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .fillMaxHeight(volumeLevel)
+                            .fillMaxHeight(animatedVolume.coerceIn(0.02f, 1f))
                             .clip(RoundedCornerShape(50))
                             .background(
                                 Brush.verticalGradient(
@@ -1489,22 +1546,33 @@ fun VideoConsultationScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                if (cameraOff) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(colors.nocturnalPlum),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VideocamOff,
-                            contentDescription = "Camera off — tap to enable",
-                            tint = colors.cream,
-                            modifier = Modifier.size(24.dp),
-                        )
+                AnimatedContent(
+                    targetState = cameraOff,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(
+                            initialScale = 0.94f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                        )) togetherWith (fadeOut(tween(160)) + scaleOut(targetScale = 0.94f, animationSpec = tween(160)))
+                    },
+                    label = "video_pip_camera_transition",
+                ) { isCamOff ->
+                    if (isCamOff) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(colors.nocturnalPlum),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VideocamOff,
+                                contentDescription = "Camera off — tap to enable",
+                                tint = colors.cream,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    } else {
+                        SelfViewPiPCanvasIllustration(modifier = Modifier.fillMaxSize())
                     }
-                } else {
-                    SelfViewPiPCanvasIllustration(modifier = Modifier.fillMaxSize())
                 }
 
                 Surface(
@@ -1515,21 +1583,28 @@ fun VideoConsultationScreen(
                         .align(Alignment.BottomCenter)
                         .padding(start = 6.dp, end = 6.dp, bottom = 8.dp),
                 ) {
-                    Text(
-                        text = when {
-                            cameraOff -> "Cam off"
-                            micMuted -> "Muted"
-                            else -> displayName
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = colors.cream,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
+                    val pipStatusLabel = when {
+                        cameraOff -> "Cam off"
+                        micMuted -> "Muted"
+                        else -> displayName
+                    }
+                    AnimatedContent(
+                        targetState = pipStatusLabel,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                        label = "video_pip_badge_label",
+                    ) { labelText ->
+                        Text(
+                            text = labelText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = colors.cream,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1736,35 +1811,65 @@ fun VideoConsultationScreen(
                     animationSpec = tween(200),
                     label = "video_mic_tint",
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = micBg,
-                    border = BorderStroke(width = 1.dp, color = micBorder),
-                    modifier = Modifier
-                        .size(56.dp)
-                        .semantics {
-                            selected = micMuted
-                            stateDescription = if (micMuted) "Microphone muted" else "Microphone active"
-                        }
-                        .serenePressClickable(
-                            role = Role.Button,
-                            pressedScale = 0.93f,
-                            clipShape = CircleShape,
-                            onClick = {
-                                val nextMuted = !micMuted
-                                micMuted = nextMuted
-                                haptics.onToggle(isOn = !nextMuted)
-                            },
-                        )
-                        .testTag("video_mic_toggle_button"),
+                Box(
+                    modifier = Modifier.size(58.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (micMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                            contentDescription = if (micMuted) "Unmute microphone" else "Mute microphone",
-                            tint = micTint,
-                            modifier = Modifier.size(22.dp),
+                    if (voiceActivityLevel > 0.02f) {
+                        val pulseScale = 1f + (0.14f * liveDotPulse * voiceActivityLevel)
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .graphicsLayer {
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                    alpha = (0.32f * voiceActivityLevel * (1.25f - liveDotPulse * 0.5f)).coerceIn(0f, 0.35f)
+                                }
+                                .clip(CircleShape)
+                                .background(colors.sage),
                         )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = micBg,
+                        border = BorderStroke(width = 1.dp, color = micBorder),
+                        modifier = Modifier
+                            .size(56.dp)
+                            .semantics {
+                                selected = micMuted
+                                stateDescription = if (micMuted) "Microphone muted" else "Microphone active"
+                            }
+                            .serenePressClickable(
+                                role = Role.Button,
+                                pressedScale = 0.93f,
+                                clipShape = CircleShape,
+                                onClick = {
+                                    val nextMuted = !micMuted
+                                    micMuted = nextMuted
+                                    haptics.onToggle(isOn = !nextMuted)
+                                },
+                            )
+                            .testTag("video_mic_toggle_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            AnimatedContent(
+                                targetState = micMuted,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(
+                                        initialScale = 0.72f,
+                                        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
+                                    )) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.78f, animationSpec = tween(120)))
+                                },
+                                label = "video_mic_icon_morph",
+                            ) { muted ->
+                                Icon(
+                                    imageVector = if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                    contentDescription = if (muted) "Unmute microphone" else "Mute microphone",
+                                    tint = micTint,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }

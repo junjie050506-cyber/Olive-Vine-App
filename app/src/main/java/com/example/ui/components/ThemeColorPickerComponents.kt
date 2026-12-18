@@ -1,14 +1,18 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,6 +61,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -332,12 +339,77 @@ fun ThemePickerBottomSheet(
                             ),
                             color = colors.textPrimary,
                         )
+                        AnimatedContent(
+                            targetState = "${themeMode.label} • ${themeMode.subtitle}",
+                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
+                            label = "theme_sheet_subtitle",
+                        ) { subtitleText ->
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live miniature palette bar reacting immediately as themes morph
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = colors.canvas,
+                border = BorderStroke(1.dp, colors.warmBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colors.oliveGreen,
+                        border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.55f)),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Breathe Calm",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.boneWhite,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colors.sageContainer,
+                    ) {
                         Text(
-                            text = "${themeMode.label} • ${themeMode.subtitle}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            text = if (colors.isDarkCanvas) "Nocturnal" else "Daylight",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (colors.isDarkCanvas) colors.honeyGold else colors.sageDeep,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = colors.softLilac.copy(alpha = if (colors.isDarkCanvas) 0.24f else 0.55f),
+                    ) {
+                        Text(
+                            text = "Botanical",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (colors.isDarkCanvas) colors.lavender else colors.deepPlum,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
                 }
@@ -1126,36 +1198,49 @@ private fun HapticsSettingsCard(
             }
 
             // Interactive haptic pattern preview pills
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HapticPreviewPill(
-                    label = "Soft",
-                    enabled = hapticsEnabled,
-                    onClick = { haptics.onSoftTap() },
-                    modifier = Modifier.weight(1f).testTag("haptic_preview_soft"),
-                )
-                HapticPreviewPill(
-                    label = "Select",
-                    enabled = hapticsEnabled,
-                    onClick = { haptics.onSegmentSelect() },
-                    modifier = Modifier.weight(1f).testTag("haptic_preview_select"),
-                )
-                HapticPreviewPill(
-                    label = "Breathe",
-                    enabled = hapticsEnabled,
-                    onClick = { haptics.onBreathInhale() },
-                    modifier = Modifier.weight(1f).testTag("haptic_preview_breathe"),
-                )
-                HapticPreviewPill(
-                    label = "Celebrate",
-                    enabled = hapticsEnabled,
-                    onClick = { haptics.onCelebration() },
-                    modifier = Modifier.weight(1f).testTag("haptic_preview_celebrate"),
-                )
-            }
+            HapticFeelPreviewStrip(hapticsEnabled = hapticsEnabled)
         }
+    }
+}
+
+/**
+ * Reusable interactive 4-pattern haptic tester allowing users to feel and preview
+ * Olive & Vine's tactile vocabulary (Soft, Select, Breathe, Celebrate).
+ */
+@Composable
+fun HapticFeelPreviewStrip(
+    hapticsEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalSereneHaptics.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HapticPreviewPill(
+            label = "Soft",
+            enabled = hapticsEnabled,
+            onClick = { haptics.onSoftTap() },
+            modifier = Modifier.weight(1f).testTag("haptic_preview_soft"),
+        )
+        HapticPreviewPill(
+            label = "Select",
+            enabled = hapticsEnabled,
+            onClick = { haptics.onSegmentSelect() },
+            modifier = Modifier.weight(1f).testTag("haptic_preview_select"),
+        )
+        HapticPreviewPill(
+            label = "Breathe",
+            enabled = hapticsEnabled,
+            onClick = { haptics.onBreathInhale() },
+            modifier = Modifier.weight(1f).testTag("haptic_preview_breathe"),
+        )
+        HapticPreviewPill(
+            label = "Celebrate",
+            enabled = hapticsEnabled,
+            onClick = { haptics.onCelebration() },
+            modifier = Modifier.weight(1f).testTag("haptic_preview_celebrate"),
+        )
     }
 }
 
@@ -1167,6 +1252,9 @@ private fun HapticPreviewPill(
     modifier: Modifier = Modifier,
 ) {
     val colors = SereneTheme.colors
+    val scope = rememberCoroutineScope()
+    val pulseFlash = remember { Animatable(0f) }
+
     val pillBg by animateColorAsState(
         targetValue = if (enabled) colors.softSurface else colors.softSurface.copy(alpha = 0.45f),
         animationSpec = tween(200),
@@ -1186,21 +1274,44 @@ private fun HapticPreviewPill(
         animationSpec = tween(200),
         label = "haptic_pill_text_$label",
     )
+    val flashValue = pulseFlash.value
+    val dynamicBorder = if (flashValue > 0.02f) {
+        colors.honeyGold.copy(alpha = (0.45f + 0.55f * flashValue).coerceIn(0f, 1f))
+    } else {
+        pillBorder
+    }
     Surface(
         shape = RoundedCornerShape(50),
         color = pillBg,
-        border = BorderStroke(width = 1.dp, color = pillBorder),
+        border = BorderStroke(width = if (flashValue > 0.05f) 1.5.dp else 1.dp, color = dynamicBorder),
         modifier = modifier
             .heightIn(min = 48.dp)
+            .graphicsLayer {
+                val s = 1f + (0.045f * flashValue)
+                scaleX = s
+                scaleY = s
+            }
             .serenePressClickable(
                 enabled = enabled,
-                pressedScale = 0.95f,
+                pressedScale = 0.94f,
                 clipShape = RoundedCornerShape(50),
-                onClick = onClick,
+                onClick = {
+                    onClick()
+                    scope.launch {
+                        pulseFlash.snapTo(1f)
+                        pulseFlash.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(380),
+                        )
+                    }
+                },
             ),
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 6.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.honeyGold.copy(alpha = 0.18f * flashValue))
+                .padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(

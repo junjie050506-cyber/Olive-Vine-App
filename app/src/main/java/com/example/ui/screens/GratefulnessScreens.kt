@@ -3,11 +3,18 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -15,6 +22,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,6 +53,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Share
@@ -57,6 +67,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,26 +76,35 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -104,20 +124,23 @@ import com.example.R
 import com.example.data.local.GratitudeEntryEntity
 import com.example.ui.SERENE_WEEK_DAYS
 import com.example.ui.SereneViewModel
-import com.example.ui.components.BotanicalFoliageBackdropCanvas
 import com.example.ui.components.GratitudeHeartJarCanvasIllustration
 import com.example.ui.components.HorizontalWeekStrip
 import com.example.ui.components.OliveVineCornerSprigCanvas
 import com.example.ui.components.OliveVineOrnamentalDivider
 import com.example.ui.components.OliveVineWatercolorWaveHeader
+import com.example.ui.components.RollingCounterText
 import com.example.ui.components.SampleAiNoticeBanner
+import com.example.ui.components.SerenePullToRefreshBox
 import com.example.ui.components.SereneScrollAwareTopDivider
 import com.example.ui.components.SereneSnackbarHost
 import com.example.ui.components.SereneStatusBarScrollScrim
 import com.example.ui.components.SereneTopBar
 import com.example.ui.components.serenePressClickable
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.utils.LocalSereneHaptics
@@ -136,6 +159,8 @@ fun GratefulnessHomeScreen(
     val entries by viewModel.gratitudeEntries.collectAsStateWithLifecycle()
     val selectedDayKey by viewModel.selectedGratitudeDayKey.collectAsStateWithLifecycle()
     val displayName by viewModel.displayName.collectAsStateWithLifecycle()
+    val userPhotoUrl by viewModel.userPhotoUrl.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val userInitials = remember(displayName) { viewModel.initialsFor(displayName) }
     var showAllHistory by remember { mutableStateOf(true) }
     var inspectedEntry by remember { mutableStateOf<GratitudeEntryEntity?>(null) }
@@ -157,11 +182,16 @@ fun GratefulnessHomeScreen(
     val phoneListState = rememberLazyListState()
     val isPhoneScrolled by remember { derivedStateOf { phoneListState.canScrollBackward } }
 
-    BoxWithConstraints(
+    SerenePullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = viewModel::refreshAppData,
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
     ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+        ) {
         val isTwoPane = maxWidth >= 680.dp
 
         if (isTwoPane) {
@@ -184,6 +214,7 @@ fun GratefulnessHomeScreen(
                     SereneTopBar(
                         title = stringResource(R.string.gratefulness_title),
                         leadingAvatarInitials = userInitials,
+                        leadingAvatarPhotoUrl = userPhotoUrl,
                         onNotificationClick = onOpenQuoteDetails,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -321,76 +352,15 @@ fun GratefulnessHomeScreen(
                     contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
                 ) {
                     item {
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.52f)),
+                        DailyReflectionQuotesBanner(
+                            onClick = {
+                                haptics.onSoftTap()
+                                onOpenQuoteDetails()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 8.dp)
-                                .heightIn(min = 92.dp)
-                                .serenePressClickable(
-                                    pressedScale = 0.98f,
-                                    clipShape = RoundedCornerShape(24.dp),
-                                    onClick = {
-                                        haptics.onSoftTap()
-                                        onOpenQuoteDetails()
-                                    },
-                                )
-                                .testTag("resources_open_quote_details"),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 92.dp),
-                            ) {
-                                BotanicalFoliageBackdropCanvas(
-                                    modifier = Modifier.matchParentSize(),
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 92.dp)
-                                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = colors.honeyGold,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text = "Daily Reflection Quotes",
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    fontFamily = FrauncesFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = colors.cream,
-                                            )
-                                        }
-                                        Text(
-                                            text = "Explore Stoic & mindful reflections",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.cream.copy(alpha = 0.86f),
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = colors.cream,
-                                    )
-                                }
-                            }
-                        }
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                        )
                     }
                     item {
                         Row(
@@ -461,13 +431,35 @@ fun GratefulnessHomeScreen(
                         } else {
                             if (colors.isDarkCanvas) colors.aquaSage else colors.oliveGreen
                         }
+                        SwipeToDeleteGratitudeContainer(
+                            item = item,
+                            onSwipedDelete = { removedEntry ->
+                                haptics.onDestructive()
+                                viewModel.deleteGratitude(removedEntry.id)
+                                snackbarScope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val result = snackbarHostState.showSnackbar(
+                                        message = deletedLabel,
+                                        actionLabel = undoLabel,
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        haptics.onConfirm()
+                                        viewModel.restoreGratitude(removedEntry)
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .animateItem()
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 6.dp),
+                        ) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = colors.cardSurface,
                             border = BorderStroke(1.dp, colors.warmBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 6.dp)
                                 .serenePressClickable(
                                     pressedScale = 0.98f,
                                     clipShape = RoundedCornerShape(16.dp),
@@ -537,6 +529,7 @@ fun GratefulnessHomeScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -573,6 +566,7 @@ fun GratefulnessHomeScreen(
                     SereneTopBar(
                         title = stringResource(R.string.gratefulness_title),
                         leadingAvatarInitials = userInitials,
+                        leadingAvatarPhotoUrl = userPhotoUrl,
                         onNotificationClick = onOpenQuoteDetails,
                     )
 
@@ -721,77 +715,15 @@ fun GratefulnessHomeScreen(
 
         // Daily Reflection Quotes Quick Entry Card
         item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.52f)),
+            DailyReflectionQuotesBanner(
+                onClick = {
+                    haptics.onSoftTap()
+                    onOpenQuoteDetails()
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-                    .heightIn(min = 92.dp)
-                    .serenePressClickable(
-                        pressedScale = 0.98f,
-                        clipShape = RoundedCornerShape(24.dp),
-                        onClick = {
-                            haptics.onSoftTap()
-                            onOpenQuoteDetails()
-                        },
-                    )
-                    .testTag("resources_open_quote_details"),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 92.dp),
-                ) {
-                    BotanicalFoliageBackdropCanvas(
-                        modifier = Modifier.matchParentSize(),
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 92.dp)
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = colors.honeyGold,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = "Daily Reflection Quotes",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = FrauncesFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = colors.cream,
-                                )
-                            }
-                            Text(
-                                text = "Explore Stoic & mindful reflections",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.cream.copy(alpha = 0.86f),
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.cream,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            )
         }
 
         // Gratitude History Header + Filter Pill
@@ -946,14 +878,35 @@ fun GratefulnessHomeScreen(
                 } else {
                     if (colors.isDarkCanvas) colors.aquaSage else colors.oliveGreen
                 }
+                SwipeToDeleteGratitudeContainer(
+                    item = item,
+                    onSwipedDelete = { removedEntry ->
+                        haptics.onDestructive()
+                        viewModel.deleteGratitude(removedEntry.id)
+                        snackbarScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = deletedLabel,
+                                actionLabel = undoLabel,
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                haptics.onConfirm()
+                                viewModel.restoreGratitude(removedEntry)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .animateItem()
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = colors.cardSurface,
                     border = BorderStroke(1.dp, colors.warmBorder),
                     modifier = Modifier
-                        .animateItem()
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp)
                         .serenePressClickable(
                             pressedScale = 0.98f,
                             clipShape = RoundedCornerShape(16.dp),
@@ -1024,6 +977,7 @@ fun GratefulnessHomeScreen(
                         }
                     }
                 }
+                }
             }
         }
         }
@@ -1040,6 +994,7 @@ fun GratefulnessHomeScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = contentPadding.calculateBottomPadding() + 4.dp),
         )
+        }
     }
 
     inspectedEntry?.let { entry ->
@@ -1131,6 +1086,86 @@ fun GratefulnessHomeScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToDeleteGratitudeContainer(
+    item: GratitudeEntryEntity,
+    onSwipedDelete: (GratitudeEntryEntity) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val colors = SereneTheme.colors
+    val currentItem by rememberUpdatedState(item)
+    val currentOnSwipedDelete by rememberUpdatedState(onSwipedDelete)
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { targetValue ->
+            if (targetValue == SwipeToDismissBoxValue.EndToStart) {
+                currentOnSwipedDelete(currentItem)
+                true
+            } else {
+                false
+            }
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.38f },
+    )
+    LaunchedEffect(item.id) {
+        if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+            dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        modifier = modifier,
+        backgroundContent = {
+            val isTriggered = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+            val bgColor by animateColorAsState(
+                targetValue = if (isTriggered) colors.deepPlum else colors.deepPlum.copy(alpha = 0.64f),
+                animationSpec = tween(180),
+                label = "gratitude_swipe_bg_${item.id}",
+            )
+            val iconScale by animateFloatAsState(
+                targetValue = if (isTriggered) 1.18f else 0.90f,
+                animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium),
+                label = "gratitude_swipe_icon_${item.id}",
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(bgColor)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_delete),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.cream,
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = stringResource(R.string.action_delete),
+                        tint = colors.honeyGold,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            },
+                    )
+                }
+            }
+        },
+        content = { content() },
+    )
+}
+
 @Composable
 private fun GratitudeDetailBlock(label: String, value: String) {
     val colors = SereneTheme.colors
@@ -1183,6 +1218,7 @@ fun LogGratitudeScreen(
     var mainGratitude by remember { mutableStateOf("") }
     var smallAppreciation by remember { mutableStateOf("") }
     var thankfulFor by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
 
     val logScrollState = rememberScrollState()
     val isLogScrolled by remember { derivedStateOf { logScrollState.canScrollBackward } }
@@ -1313,10 +1349,13 @@ fun LogGratitudeScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .serenePressClickable(
+                            enabled = !isSaving,
                             role = Role.Button,
                             pressedScale = 0.93f,
                             clipShape = CircleShape,
                             onClick = {
+                                if (isSaving) return@serenePressClickable
+                                isSaving = true
                                 haptics.onConfirm()
                                 viewModel.logGratitude(
                                     mainGratitude = mainGratitude,
@@ -1499,14 +1538,79 @@ fun QuoteDetailsScreen(
     val safeIndex = if (quotes.isEmpty()) 0 else activeIndex.coerceIn(0, quotes.lastIndex)
     val activeQuote = quotes.getOrNull(safeIndex)
 
-    // Always use light status bar icons against the dark full-bleed botanical canopy
-    SereneSystemBarsEffect(useDarkIcons = false)
+    // Match status bar icons to light sunlit linen vs. dark nocturnal twilight
+    SereneSystemBarsEffect(useDarkIcons = !colors.isDarkCanvas)
+
+    val bgTop = if (colors.isDarkCanvas) colors.nocturnalPlum else colors.boneWhite
+    val bgMid = if (colors.isDarkCanvas) colors.espressoSurface else colors.cream
+    val bgBottom = if (colors.isDarkCanvas) colors.espressoDark else colors.softSurface
+    val crownGlow = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.20f) else colors.honeyGold.copy(alpha = 0.26f)
+    val leftMist = if (colors.isDarkCanvas) colors.lavender.copy(alpha = 0.16f) else colors.softLilac.copy(alpha = 0.42f)
+    val rightMist = if (colors.isDarkCanvas) colors.aquaSage.copy(alpha = 0.12f) else colors.aquaSage.copy(alpha = 0.24f)
+    val ringStroke = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.16f) else colors.honeyGold.copy(alpha = 0.28f)
+    val navButtonSurface = if (colors.isDarkCanvas) colors.espressoSurface.copy(alpha = 0.88f) else colors.cardSurface.copy(alpha = 0.94f)
+    val navButtonBorder = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.34f) else colors.warmBorder
+    val navIconTint = if (colors.isDarkCanvas) colors.warmSandText else colors.oliveGreen
+    val titleTextColor = if (colors.isDarkCanvas) colors.warmSandText else colors.textPrimary
+    val badgeBg = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.14f) else colors.oliveGreen.copy(alpha = 0.10f)
+    val badgeBorder = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.36f) else colors.oliveGreen.copy(alpha = 0.24f)
+    val badgeTextColor = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen
+    val quoteTextColor = if (colors.isDarkCanvas) colors.warmSandText else colors.textPrimary
+    val authorTextColor = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen
+    val pillBg = if (colors.isDarkCanvas) colors.espressoSurface.copy(alpha = 0.84f) else colors.cardSurface.copy(alpha = 0.92f)
+    val pillBorder = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.28f) else colors.warmBorder
+    val pillTextColor = if (colors.isDarkCanvas) colors.warmSandText else colors.textPrimary
+    val statsTintColor = if (colors.isDarkCanvas) colors.warmSandText.copy(alpha = 0.92f) else colors.textSecondary
+    val accentTint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Full-bleed dark botanical foliage gradient & Compose Canvas backdrop
-        BotanicalFoliageBackdropCanvas(
-            modifier = Modifier.fillMaxSize(),
-        )
+        // Full-bleed sunlit editorial sanctuary backdrop (light) / velvety nocturnal twilight (dark)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to bgTop,
+                        0.48f to bgMid,
+                        1.0f to bgBottom,
+                    ),
+                ),
+            )
+            val sunCenter = Offset(size.width * 0.5f, size.height * 0.26f)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(crownGlow, Color.Transparent),
+                    center = sunCenter,
+                    radius = size.width * 0.86f,
+                ),
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(leftMist, Color.Transparent),
+                    center = Offset(size.width * 0.10f, size.height * 0.72f),
+                    radius = size.width * 0.72f,
+                ),
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(rightMist, Color.Transparent),
+                    center = Offset(size.width * 0.92f, size.height * 0.20f),
+                    radius = size.width * 0.62f,
+                ),
+            )
+            val strokePx = 1.dp.toPx()
+            drawCircle(
+                color = ringStroke,
+                radius = size.width * 0.44f,
+                center = sunCenter,
+                style = Stroke(width = strokePx),
+            )
+            drawCircle(
+                color = ringStroke.copy(alpha = ringStroke.alpha * 0.55f),
+                radius = size.width * 0.68f,
+                center = sunCenter,
+                style = Stroke(width = strokePx),
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -1535,15 +1639,15 @@ fun QuoteDetailsScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = colors.nocturnalPlum.copy(alpha = 0.42f),
-                        border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.36f)),
+                        color = navButtonSurface,
+                        border = BorderStroke(1.dp, navButtonBorder),
                         modifier = Modifier.size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                 contentDescription = stringResource(R.string.action_back),
-                                tint = colors.warmSandText,
+                                tint = navIconTint,
                                 modifier = Modifier.size(24.dp),
                             )
                         }
@@ -1556,7 +1660,7 @@ fun QuoteDetailsScreen(
                         fontFamily = FrauncesFontFamily,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = colors.warmSandText,
+                    color = titleTextColor,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1577,8 +1681,8 @@ fun QuoteDetailsScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = colors.nocturnalPlum.copy(alpha = 0.42f),
-                        border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.36f)),
+                        color = navButtonSurface,
+                        border = BorderStroke(1.dp, navButtonBorder),
                         modifier = Modifier.size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1593,8 +1697,8 @@ fun QuoteDetailsScreen(
                             ) { generating ->
                                 if (generating) {
                                     CircularProgressIndicator(
-                                        color = colors.amberStar,
-                                        trackColor = colors.honeyGold.copy(alpha = 0.24f),
+                                        color = accentTint,
+                                        trackColor = accentTint.copy(alpha = 0.20f),
                                         strokeWidth = 2.2.dp,
                                         strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
                                         modifier = Modifier.size(18.dp),
@@ -1603,7 +1707,7 @@ fun QuoteDetailsScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = stringResource(R.string.quote_new_reflection),
-                                        tint = colors.warmSandText,
+                                        tint = navIconTint,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -1613,11 +1717,76 @@ fun QuoteDetailsScreen(
                 }
             }
 
-            // Center Quote Display (vertically centered & scrollable for short screens / large font scales)
+            // Center Quote Display (horizontal swipe between quotes + double-tap heart burst to Love)
+            val quoteScope = rememberCoroutineScope()
+            val swipeOffsetX = remember { Animatable(0f) }
+            var lastSlideDirection by remember { mutableIntStateOf(1) }
+            val heartBurstProgress = remember { Animatable(1f) }
+            var heartBurstNonce by remember { mutableIntStateOf(0) }
+            LaunchedEffect(heartBurstNonce) {
+                if (heartBurstNonce > 0) {
+                    heartBurstProgress.snapTo(0f)
+                    heartBurstProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing),
+                    )
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .pointerInput(quotes.size, safeIndex, activeQuote?.id, activeQuote?.isLoved) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                heartBurstNonce += 1
+                                quoteHaptics.onCelebration()
+                                activeQuote?.let { quote ->
+                                    if (!quote.isLoved) {
+                                        viewModel.toggleQuoteLove(quote)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(quotes.size, safeIndex) {
+                        if (quotes.size <= 1) return@pointerInput
+                        var totalDrag = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { totalDrag = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                totalDrag += dragAmount
+                                quoteScope.launch {
+                                    swipeOffsetX.snapTo((totalDrag * 0.42f).coerceIn(-120f, 120f))
+                                }
+                            },
+                            onDragCancel = {
+                                quoteScope.launch {
+                                    swipeOffsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
+                                }
+                            },
+                            onDragEnd = {
+                                val threshold = 76f
+                                when {
+                                    totalDrag <= -threshold -> {
+                                        lastSlideDirection = 1
+                                        quoteHaptics.onSegmentSelect()
+                                        viewModel.selectQuoteIndex((safeIndex + 1) % quotes.size)
+                                    }
+                                    totalDrag >= threshold -> {
+                                        lastSlideDirection = -1
+                                        quoteHaptics.onSegmentSelect()
+                                        val prev = if (safeIndex == 0) quotes.lastIndex else safeIndex - 1
+                                        viewModel.selectQuoteIndex(prev)
+                                    }
+                                }
+                                quoteScope.launch {
+                                    swipeOffsetX.animateTo(0f, spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMedium))
+                                }
+                            },
+                        )
+                    },
                 contentAlignment = Alignment.Center,
             ) {
             Column(
@@ -1632,11 +1801,24 @@ fun QuoteDetailsScreen(
                 AnimatedContent(
                     targetState = activeQuote?.id ?: safeIndex.toLong(),
                     transitionSpec = {
-                        (fadeIn(tween(320, easing = FastOutSlowInEasing)) +
+                        val dir = lastSlideDirection
+                        (slideInHorizontally(
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                            initialOffsetX = { width -> dir * (width / 3) },
+                        ) + fadeIn(tween(260, easing = FastOutSlowInEasing)) +
                             scaleIn(
-                                initialScale = 0.97f,
-                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                            )) togetherWith fadeOut(tween(200, easing = FastOutSlowInEasing))
+                                initialScale = 0.96f,
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            )).togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                targetOffsetX = { width -> -dir * (width / 3) },
+                            ) + fadeOut(tween(180, easing = FastOutSlowInEasing)),
+                        )
+                    },
+                    modifier = Modifier.graphicsLayer {
+                        translationX = swipeOffsetX.value
+                        rotationZ = (swipeOffsetX.value / 48f).coerceIn(-2.5f, 2.5f)
                     },
                     label = "quote_sanctuary_crossfade",
                 ) { _ ->
@@ -1646,8 +1828,8 @@ fun QuoteDetailsScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = colors.nocturnalPlum.copy(alpha = 0.48f),
-                            border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.56f)),
+                            color = badgeBg,
+                            border = BorderStroke(1.dp, badgeBorder),
                         ) {
                             Text(
                                 text = "#${activeQuote?.quoteNumber ?: 99}",
@@ -1657,17 +1839,51 @@ fun QuoteDetailsScreen(
                                     fontFeatureSettings = "tnum",
                                     letterSpacing = 1.sp,
                                 ),
-                                color = colors.honeyGold,
+                                color = badgeTextColor,
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
                             )
                         }
 
-                        OliveVineOrnamentalDivider(
-                            lineColor = colors.honeyGold,
-                            leafColor = colors.sage,
-                            secondaryLeafColor = colors.lavender,
-                            modifier = Modifier.padding(horizontal = 36.dp),
-                        )
+                        // Minimal editorial gold-hairline & diamond rule
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth(0.56f)
+                                .height(10.dp),
+                        ) {
+                            val cy = size.height / 2f
+                            val cx = size.width / 2f
+                            val gap = 12.dp.toPx()
+                            val lineColor = colors.honeyGold.copy(alpha = if (colors.isDarkCanvas) 0.55f else 0.72f)
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, lineColor),
+                                    startX = 0f,
+                                    endX = (cx - gap).coerceAtLeast(0f),
+                                ),
+                                start = Offset(0f, cy),
+                                end = Offset((cx - gap).coerceAtLeast(0f), cy),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(lineColor, Color.Transparent),
+                                    startX = (cx + gap).coerceAtMost(size.width),
+                                    endX = size.width,
+                                ),
+                                start = Offset((cx + gap).coerceAtMost(size.width), cy),
+                                end = Offset(size.width, cy),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                            val r = 3.5.dp.toPx()
+                            val diamond = Path().apply {
+                                moveTo(cx, cy - r)
+                                lineTo(cx + r, cy)
+                                lineTo(cx, cy + r)
+                                lineTo(cx - r, cy)
+                                close()
+                            }
+                            drawPath(path = diamond, color = colors.honeyGold)
+                        }
 
                         Text(
                             text = "“${activeQuote?.quoteText ?: "Stillness is the quiet courage to meet each hour without losing your center."}”",
@@ -1677,7 +1893,7 @@ fun QuoteDetailsScreen(
                                 fontSize = 24.sp,
                                 lineHeight = 35.sp,
                             ),
-                            color = colors.cream,
+                            color = quoteTextColor,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("quote_body_text"),
                         )
@@ -1688,17 +1904,17 @@ fun QuoteDetailsScreen(
                                 fontFamily = PlusJakartaSansFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = colors.honeyGold.copy(alpha = 0.94f),
+                            color = authorTextColor,
                             textAlign = TextAlign.Center,
                         )
                     }
                 }
 
-                // Engagement Counters Pill (125 love, 99 likes, 7 share)
+                // Engagement Counters Pill with rolling odometer animations
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = colors.nocturnalPlum.copy(alpha = 0.44f),
-                    border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.34f)),
+                    color = pillBg,
+                    border = BorderStroke(1.dp, pillBorder),
                     modifier = Modifier.semantics(mergeDescendants = true) {},
                 ) {
                     Row(
@@ -1708,18 +1924,21 @@ fun QuoteDetailsScreen(
                     ) {
                         QuoteStatMini(
                             icon = Icons.Outlined.FavoriteBorder,
-                            text = "${activeQuote?.loveCount ?: 125} love",
-                            tintColor = colors.cream,
+                            count = activeQuote?.loveCount ?: 125,
+                            suffix = " love",
+                            tintColor = statsTintColor,
                         )
                         QuoteStatMini(
                             icon = Icons.Outlined.ThumbUp,
-                            text = "${activeQuote?.likeCount ?: 99} likes",
-                            tintColor = colors.cream,
+                            count = activeQuote?.likeCount ?: 99,
+                            suffix = " likes",
+                            tintColor = statsTintColor,
                         )
                         QuoteStatMini(
                             icon = Icons.Outlined.Share,
-                            text = "${activeQuote?.shareCount ?: 7} share",
-                            tintColor = colors.cream,
+                            count = activeQuote?.shareCount ?: 7,
+                            suffix = " share",
+                            tintColor = statsTintColor,
                         )
                     }
                 }
@@ -1732,14 +1951,15 @@ fun QuoteDetailsScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = colors.nocturnalPlum.copy(alpha = 0.44f),
-                            border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.48f)),
+                            color = pillBg,
+                            border = BorderStroke(1.dp, pillBorder),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .serenePressClickable(
                                     pressedScale = 0.95f,
                                     clipShape = RoundedCornerShape(50),
                                     onClick = {
+                                        lastSlideDirection = -1
                                         quoteHaptics.onSegmentSelect()
                                         val prev = if (safeIndex == 0) quotes.lastIndex else safeIndex - 1
                                         viewModel.selectQuoteIndex(prev)
@@ -1755,7 +1975,7 @@ fun QuoteDetailsScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                     contentDescription = null,
-                                    tint = colors.honeyGold,
+                                    tint = accentTint,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
@@ -1764,7 +1984,7 @@ fun QuoteDetailsScreen(
                                         fontFamily = PlusJakartaSansFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
-                                    color = colors.cream,
+                                    color = pillTextColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1772,14 +1992,15 @@ fun QuoteDetailsScreen(
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = colors.nocturnalPlum.copy(alpha = 0.44f),
-                            border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.48f)),
+                            color = pillBg,
+                            border = BorderStroke(1.dp, pillBorder),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .serenePressClickable(
                                     pressedScale = 0.95f,
                                     clipShape = RoundedCornerShape(50),
                                     onClick = {
+                                        lastSlideDirection = 1
                                         quoteHaptics.onSegmentSelect()
                                         val next = (safeIndex + 1) % quotes.size
                                         viewModel.selectQuoteIndex(next)
@@ -1798,14 +2019,14 @@ fun QuoteDetailsScreen(
                                         fontFamily = PlusJakartaSansFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
-                                    color = colors.cream,
+                                    color = pillTextColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                     contentDescription = null,
-                                    tint = colors.honeyGold,
+                                    tint = accentTint,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -1817,12 +2038,51 @@ fun QuoteDetailsScreen(
                     Text(
                         text = "Reflection shared to your mindfulness log",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.honeyGold,
+                        color = accentTint,
                     )
                 }
+            }
 
-                if (!viewModel.isLiveAiEnabled) {
-                    SampleAiNoticeBanner(darkSurface = true)
+            // Double-tap Heart Burst Celebration Overlay
+            val burst = heartBurstProgress.value
+            if (burst < 0.99f) {
+                val burstAlpha = (if (burst < 0.25f) burst / 0.25f else (1f - burst) / 0.75f).coerceIn(0f, 1f)
+                val burstScale = 0.55f + 0.72f * (1f - (1f - burst) * (1f - burst))
+                Box(
+                    modifier = Modifier.size(140.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val r = size.minDimension * (0.28f + 0.22f * burst)
+                        drawCircle(
+                            color = colors.honeyGold.copy(alpha = 0.55f * burstAlpha),
+                            radius = r,
+                            style = Stroke(width = (2.5f * burstAlpha + 0.5f).dp.toPx()),
+                        )
+                        for (i in 0 until 8) {
+                            val angle = (i * 45.0) * PI / 180.0
+                            val dist = size.minDimension * (0.22f + 0.28f * burst)
+                            drawCircle(
+                                color = if (i % 2 == 0) colors.honeyGold.copy(alpha = 0.85f * burstAlpha) else colors.lavender.copy(alpha = 0.85f * burstAlpha),
+                                radius = (3.2f * burstAlpha + 0.5f).dp.toPx(),
+                                center = Offset(
+                                    x = center.x + (dist * cos(angle)).toFloat(),
+                                    y = center.y + (dist * sin(angle)).toFloat(),
+                                ),
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = colors.honeyGold.copy(alpha = burstAlpha),
+                        modifier = Modifier
+                            .size(64.dp)
+                            .graphicsLayer {
+                                scaleX = burstScale
+                                scaleY = burstScale
+                            },
+                    )
                 }
             }
             }
@@ -1894,12 +2154,21 @@ fun QuoteDetailsScreen(
                         .testTag("quote_love_button"),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isLoved) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = "Love quote",
-                            tint = loveIconTint,
-                            modifier = Modifier.size(28.dp),
-                        )
+                        AnimatedContent(
+                            targetState = isLoved,
+                            transitionSpec = {
+                                (scaleIn(spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium), initialScale = 0.45f) + fadeIn(tween(160)))
+                                    .togetherWith(scaleOut(tween(120), targetScale = 0.65f) + fadeOut(tween(120)))
+                            },
+                            label = "quote_love_icon_bounce",
+                        ) { loved ->
+                            Icon(
+                                imageVector = if (loved) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Love quote",
+                                tint = loveIconTint,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
                     }
                 }
 
@@ -1996,12 +2265,21 @@ fun QuoteDetailsScreen(
                             .testTag("quote_like_button"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
-                                contentDescription = "Like quote",
-                                tint = likeTint,
-                                modifier = Modifier.size(22.dp),
-                            )
+                            AnimatedContent(
+                                targetState = isLiked,
+                                transitionSpec = {
+                                    (scaleIn(spring(dampingRatio = 0.44f, stiffness = Spring.StiffnessMedium), initialScale = 0.48f) + fadeIn(tween(150)))
+                                        .togetherWith(scaleOut(tween(120), targetScale = 0.65f) + fadeOut(tween(120)))
+                                },
+                                label = "quote_like_icon_bounce",
+                            ) { liked ->
+                                Icon(
+                                    imageVector = if (liked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                                    contentDescription = "Like quote",
+                                    tint = likeTint,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -2013,7 +2291,8 @@ fun QuoteDetailsScreen(
 @Composable
 private fun QuoteStatMini(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    text: String,
+    count: Int,
+    suffix: String,
     tintColor: Color,
 ) {
     Row(
@@ -2026,15 +2305,186 @@ private fun QuoteStatMini(
             tint = tintColor.copy(alpha = 0.88f),
             modifier = Modifier.size(16.dp),
         )
-        Text(
-            text = text,
+        RollingCounterText(
+            count = count,
+            suffix = suffix,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = PlusJakartaSansFontFamily,
-                fontFeatureSettings = "tnum",
             ),
             color = tintColor.copy(alpha = 0.94f),
-            maxLines = 1,
-            softWrap = false,
         )
     }
 }
+
+@Composable
+private fun DailyReflectionQuotesBanner(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = SereneTheme.colors
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = colors.nocturnalPlum,
+        border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.56f)),
+        modifier = modifier
+            .serenePressClickable(
+                role = Role.Button,
+                pressedScale = 0.98f,
+                clipShape = RoundedCornerShape(24.dp),
+                onClick = onClick,
+            )
+            .testTag("resources_open_quote_details"),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 76.dp)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            colors.oliveGreen,
+                            colors.deepPlum.copy(alpha = 0.94f),
+                            colors.nocturnalPlum,
+                        ),
+                    ),
+                ),
+        ) {
+            // Clean architectural light wash & delicate concentric horizon arcs (no leaves)
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val w = size.width
+                val h = size.height
+
+                // Soft Honey Gold dawn glow near top-right
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            colors.honeyGold.copy(alpha = 0.24f),
+                            colors.honeyGold.copy(alpha = 0.06f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(w * 0.86f, h * 0.14f),
+                        radius = w * 0.42f,
+                    ),
+                    radius = w * 0.42f,
+                    center = Offset(w * 0.86f, h * 0.14f),
+                )
+
+                // Soft muted Aqua Sage ambient light near bottom-left
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            colors.aquaSage.copy(alpha = 0.16f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(w * 0.10f, h * 1.05f),
+                        radius = w * 0.36f,
+                    ),
+                    radius = w * 0.36f,
+                    center = Offset(w * 0.10f, h * 1.05f),
+                )
+
+                // Delicate architectural hairline arcs sweeping gently from the right edge
+                val arcCenter = Offset(w * 0.94f, h * 0.5f)
+                val ringStroke = 1.dp.toPx()
+                drawCircle(
+                    color = colors.honeyGold.copy(alpha = 0.18f),
+                    radius = h * 0.54f,
+                    center = arcCenter,
+                    style = Stroke(width = ringStroke),
+                )
+                drawCircle(
+                    color = colors.honeyGold.copy(alpha = 0.11f),
+                    radius = h * 0.86f,
+                    center = arcCenter,
+                    style = Stroke(width = ringStroke),
+                )
+                drawCircle(
+                    color = colors.cream.copy(alpha = 0.06f),
+                    radius = h * 1.18f,
+                    center = arcCenter,
+                    style = Stroke(width = ringStroke),
+                )
+            }
+
+            // Subtle typographic quotation mark watermark vertically centered without inflating box height
+            Text(
+                text = "“",
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontFamily = FrauncesFontFamily,
+                    fontSize = 48.sp,
+                    lineHeight = 48.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = colors.honeyGold.copy(alpha = 0.14f),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 60.dp),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.honeyGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.54f)),
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = colors.honeyGold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Daily Reflection Quotes",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = FrauncesFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = colors.cream,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Explore Stoic & mindful reflections",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.cream.copy(alpha = 0.84f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = colors.boneWhite.copy(alpha = 0.12f),
+                    border = BorderStroke(0.75.dp, colors.honeyGold.copy(alpha = 0.44f)),
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.honeyGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

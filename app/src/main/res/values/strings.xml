@@ -14,13 +14,13 @@
     <string name="action_close">Close</string>
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
-    <string name="ai_sample_notice">Sample AI guidance active — enable Firebase to connect live Gemini AI.</string>
+    <string name="ai_sample_notice">Private on-device wellness guidance — works 100% offline.</string>
 
     <!-- Home Dashboard -->
     <string name="home_greeting_morning">Good Morning</string>
     <string name="home_greeting_afternoon">Good Afternoon</string>
     <string name="home_greeting">Good Evening</string>
-    <string name="home_subtitle">Take a slow breath and settle into your space.</string>
+    <string name="home_subtitle">Take a slow breath and settle in.</string>
     <string name="home_start_breathing">Start Breathing Session</string>
     <string name="home_soundscape_card_title">AI Soundscape &amp; Breath</string>
     <string name="home_soundscape_card_desc">Describe a calm place for custom pacing and ambient sound</string>
@@ -37,6 +37,8 @@
     <string name="streak_habit_breathe">Breathe</string>
     <string name="streak_habit_gratitude">Gratitude</string>
     <string name="streak_habit_pause">Mindful Pause</string>
+    <string name="streak_daily_checkin_button">Daily Check-In</string>
+    <string name="streak_daily_checkin_done">Checked In Today</string>
     <string name="streak_complete_subtitle">All 3 daily rituals complete — wonderful consistency!</string>
     <string name="streak_keep_going_subtitle">Keep your calm momentum alive today.</string>
 
@@ -53,7 +55,7 @@
     <string name="breathing_end_session">End Session</string>
     <string name="breathing_ai_coach_label">AI Breath Coach</string>
     <string name="breathing_haptic_timer_label">Haptic Timer</string>
-    <string name="breathing_complete_title">Good Job, Shinomiya!</string>
+    <string name="breathing_complete_title">Well Done!</string>
     <string name="breathing_complete_subtitle">You\'ve completed your 10-minute mindfulness session.</string>
     <string name="breathing_complete_cta">Complete</string>
     <string name="breathing_view_metrics">View Key Metrics</string>
@@ -106,6 +108,15 @@
     <string name="settings_earthy_palettes_title">Curated Earthy Palettes</string>
     <string name="settings_haptics_title">Tactile Haptic Feedback</string>
     <string name="settings_haptics_desc">Smooth vibration cues for taps, breathing transitions, and celebrations</string>
+    <string name="settings_haptics_section_title">Haptic Feedback</string>
+    <string name="settings_haptics_meditation_title">Meditation Ticks</string>
+    <string name="settings_haptics_meditation_desc">Breathing phases, countdown beats &amp; timer pulses</string>
+    <string name="settings_haptics_button_title">Button Presses</string>
+    <string name="settings_haptics_button_desc">Navigation tabs, toggles, sliders &amp; confirmations</string>
+    <string name="settings_haptics_preset_gentle">Gentle</string>
+    <string name="settings_haptics_preset_balanced">Balanced</string>
+    <string name="settings_haptics_preset_crisp">Crisp</string>
+    <string name="settings_haptics_test_cta">Test</string>
     <string name="settings_theme_sheet_title">Theme &amp; Color Palette</string>
 
     <!-- Ambient Soundscapes Player & Volume Mixer -->
@@ -124,4 +135,36 @@
     <string name="action_delete">Delete</string>
     <string name="action_undo">Undo</string>
     <string name="gratitude_deleted_snackbar">Gratitude entry removed</string>
+
+    <!-- Daily Mindful Reminder Notifications -->
+    <string name="notification_channel_daily_reminder">Daily Mindful Reminders</string>
+    <string name="notification_channel_daily_reminder_desc">Gentle daily nudges to pause, breathe, and check in</string>
+    <string name="daily_reminder_notif_title">Time for a mindful pause</string>
+    <string name="daily_reminder_notif_body">Take two slow minutes to breathe and check in with yourself today.</string>
+
+    <!-- Authentication & Account -->
+    <string name="auth_welcome_title">Welcome</string>
+    <string name="auth_welcome_subtitle">Step into your calm sanctuary for guided breathing, gratitude, and mindful care.</string>
+    <string name="auth_continue_cta">Continue</string>
+    <string name="auth_sign_in_title">Sign in</string>
+    <string name="auth_sign_in_subtitle">Use your Google account to personalize your space and keep your profile synced across devices.</string>
+    <string name="auth_continue_google">Sign in with Google</string>
+    <string name="auth_continue_guest">Continue as Guest</string>
+    <string name="auth_signing_in">Signing you in…</string>
+    <string name="auth_free_forever_note">Free forever · No subscription or SMS verification</string>
+    <string name="auth_highlight_breathing">Guided breathing, ambient soundscapes &amp; reflections</string>
+    <string name="auth_highlight_private">Private profile synced securely with your Google account</string>
+    <string name="auth_highlight_care">Direct care scheduling with Lalitha Manoharan</string>
+    <string name="auth_error_generic">Unable to sign in right now. Please try again.</string>
+    <string name="auth_error_no_account">No Google account was found on this device. Add one in Android Settings and try again.</string>
+    <string name="profile_sign_out">Sign Out</string>
+    <string name="profile_sign_out_subtitle">Return to the Olive &amp; Vine sign-in screen</string>
+    <string name="profile_sign_out_dialog_title">Sign out of Olive &amp; Vine?</string>
+    <string name="profile_sign_out_dialog_body">Your mindful entries stay safely saved, and you can sign back in anytime with your Google account.</string>
+    <string name="profile_sign_out_confirm">Sign Out</string>
+    <string name="profile_guest_subtitle">Guest mode · Saved on this device</string>
+    <string name="profile_guest_exit">Exit Guest Mode</string>
+    <string name="profile_guest_exit_subtitle">Sign in with Google to sync your profile</string>
+    <string name="profile_guest_exit_dialog_title">Exit Guest Mode?</string>
+    <string name="profile_guest_exit_dialog_body">You will return to the welcome screen where you can sign in with your Google account anytime.</string>
 </resources>

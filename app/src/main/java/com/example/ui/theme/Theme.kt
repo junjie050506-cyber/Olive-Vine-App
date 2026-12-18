@@ -2,6 +2,7 @@ package com.example.ui.theme
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,21 +40,21 @@ enum class SereneThemeMode(
 ) {
     PIXEL_MATERIAL_YOU(
         label = "Adaptive Brand",
-        subtitle = "Follows system light & dark in Olive & Vine tones",
+        subtitle = "Follows system light & dark in Plum, Lavender & Olive",
         isDynamic = true,
         isDarkPreset = false,
         swatchPrimary = BrandOliveGreen,
-        swatchSecondary = BrandSage,
+        swatchSecondary = BrandDeepPlum,
         swatchTertiary = BrandLavender,
-        swatchCanvas = BrandCream,
+        swatchCanvas = Color(0xFFF6F1FA),
     ),
     WARM_EDITORIAL(
-        label = "Olive & Cream",
-        subtitle = "Warm cream canvas, pure bone cards & olive green",
+        label = "Olive & Plum",
+        subtitle = "Soft lilac canvas, olive green actions & deep plum accents",
         swatchPrimary = BrandOliveGreen,
-        swatchSecondary = BrandSage,
-        swatchTertiary = BrandHoneyGold,
-        swatchCanvas = BrandCream,
+        swatchSecondary = BrandDeepPlum,
+        swatchTertiary = BrandLavender,
+        swatchCanvas = Color(0xFFF6F1FA),
     ),
     BOTANICAL_MOSS(
         label = "Sage Garden",
@@ -65,26 +66,26 @@ enum class SereneThemeMode(
     ),
     DESERT_CLAY(
         label = "Lavender Calm",
-        subtitle = "Soft lilac & lavender mist with olive green",
+        subtitle = "Rich soft lilac & lavender mist with deep plum",
         swatchPrimary = BrandLavender,
-        swatchSecondary = BrandSoftLilac,
-        swatchTertiary = BrandOliveGreen,
-        swatchCanvas = BrandCream,
+        swatchSecondary = BrandDeepPlum,
+        swatchTertiary = BrandSoftLilac,
+        swatchCanvas = Color(0xFFF1E8F8),
     ),
     MISTY_EUCALYPTUS(
         label = "Warm Stone",
-        subtitle = "Grounded stone backdrop with bone white cards",
+        subtitle = "Grounded stone backdrop with deep plum & olive",
         swatchPrimary = BrandWarmStone,
-        swatchSecondary = BrandOliveGreen,
+        swatchSecondary = BrandDeepPlum,
         swatchTertiary = BrandHoneyGold,
         swatchCanvas = BrandWarmStone,
     ),
     EVENING_ESPRESSO(
         label = "Nocturnal Plum",
-        subtitle = "Deep plum sanctuary with cream, sage & gold",
+        subtitle = "Deep plum sanctuary with lavender, cream & gold",
         isDarkPreset = true,
         swatchPrimary = BrandDeepPlum,
-        swatchSecondary = BrandSage,
+        swatchSecondary = BrandLavender,
         swatchTertiary = BrandHoneyGold,
         swatchCanvas = BrandNocturnalPlum,
     ),
@@ -102,32 +103,32 @@ enum class SereneThemeMode(
 @Immutable
 data class SereneExtendedColors(
     val isDarkCanvas: Boolean = false,
-    val canvas: Color = BrandCream,
+    val canvas: Color = Color(0xFFF8F5FB),
     val cardSurface: Color = BrandPureWhite,
-    val softSurface: Color = SoftWarmSurface,
-    val warmBorder: Color = BrandWarmStone,
-    val divider: Color = BrandWarmStone,
-    val mocha: Color = BrandOliveGreen,
-    val mochaDark: Color = BrandOliveInk,
-    val mochaSoft: Color = EarthMochaSoft,
+    val softSurface: Color = BrandSoftLilac.copy(alpha = 0.54f),
+    val warmBorder: Color = Color(0xFFE4DCEF),
+    val divider: Color = Color(0xFFEDE6F5),
+    val mocha: Color = BrandDeepPlum,
+    val mochaDark: Color = BrandDeepPlum,
+    val mochaSoft: Color = BrandLavender.copy(alpha = 0.36f),
     val sage: Color = BrandSage,
     val sageLight: Color = BrandAquaSage,
-    val sageDeep: Color = BrandOliveGreen,
-    val sageContainer: Color = BotanicalSageContainer,
+    val sageDeep: Color = BrandDeepPlum,
+    val sageContainer: Color = BrandAquaSage.copy(alpha = 0.44f),
     val terracotta: Color = BrandLavender,
     val terracottaLight: Color = BrandSoftLilac,
-    val terracottaContainer: Color = WarmTerracottaContainer,
+    val terracottaContainer: Color = BrandSoftLilac.copy(alpha = 0.62f),
     val espressoDark: Color = BrandNocturnalPlum,
     val espressoSurface: Color = BrandPlumSurface,
     val espressoBorder: Color = DeepEspressoBorder,
     val warmSandText: Color = BrandCream,
     val warmSandMuted: Color = BrandWarmStone,
     val warmMochaIcon: Color = BrandHoneyGold,
-    val textPrimary: Color = DarkEspressoText,
-    val textSecondary: Color = MutedTaupeText,
-    val textSubtle: Color = SubtleTaupeText,
+    val textPrimary: Color = Color(0xFF241729),
+    val textSecondary: Color = Color(0xFF5D4B66),
+    val textSubtle: Color = Color(0xFF7B6985),
     val coralAlert: Color = BrandDeepPlum,
-    val coralContainer: Color = SoftCoralContainer,
+    val coralContainer: Color = BrandSoftLilac.copy(alpha = 0.65f),
     val amberStar: Color = BrandHoneyGold,
     val sparkleAccent: Color = BrandHoneyGold,
     val quoteScrim: Color = BrandNocturnalPlum,
@@ -152,33 +153,35 @@ val LocalSereneColors = staticCompositionLocalOf { SereneExtendedColors() }
 private val OliveCreamColorScheme = lightColorScheme(
     primary = BrandOliveGreen,
     onPrimary = BrandPureWhite,
-    primaryContainer = BrandSage.copy(alpha = 0.30f),
+    primaryContainer = BrandAquaSage.copy(alpha = 0.52f),
     onPrimaryContainer = BrandOliveInk,
-    secondary = BrandSage,
-    onSecondary = BrandOliveInk,
-    secondaryContainer = BrandSoftLilac.copy(alpha = 0.42f),
-    onSecondaryContainer = BrandOliveInk,
+    secondary = BrandDeepPlum,
+    onSecondary = BrandPureWhite,
+    secondaryContainer = BrandSoftLilac.copy(alpha = 0.76f),
+    onSecondaryContainer = BrandDeepPlum,
     tertiary = BrandLavender,
-    onTertiary = BrandOliveInk,
-    tertiaryContainer = BrandSoftLilac.copy(alpha = 0.50f),
+    onTertiary = Color(0xFF2B1B30),
+    tertiaryContainer = BrandSoftLilac.copy(alpha = 0.65f),
     onTertiaryContainer = BrandDeepPlum,
-    background = BrandCream,
-    onBackground = BrandOliveInk,
+    background = Color(0xFFF8F5FB),
+    onBackground = Color(0xFF241729),
     surface = BrandPureWhite,
-    onSurface = BrandOliveInk,
-    surfaceVariant = BrandSoftLilac.copy(alpha = 0.40f),
-    onSurfaceVariant = BrandMutedInk,
-    outline = BrandWarmStone,
-    outlineVariant = BrandWarmStone.copy(alpha = 0.72f),
+    onSurface = Color(0xFF241729),
+    surfaceVariant = BrandSoftLilac.copy(alpha = 0.54f),
+    onSurfaceVariant = Color(0xFF5D4B66),
+    outline = Color(0xFFE4DCEF),
+    outlineVariant = Color(0xFFEDE6F5),
     error = BrandDeepPlum,
     onError = BrandPureWhite,
-    errorContainer = BrandSoftLilac.copy(alpha = 0.52f),
+    errorContainer = BrandSoftLilac.copy(alpha = 0.68f),
     onErrorContainer = BrandNocturnalPlum,
 )
 
 private val SageGardenColorScheme = OliveCreamColorScheme.copy(
-    background = Color(0xFFF4F7F0),
+    primary = BrandOliveGreen,
     primaryContainer = BrandSage.copy(alpha = 0.42f),
+    onPrimaryContainer = BrandOliveInk,
+    background = Color(0xFFF4F7F0),
     surfaceVariant = BrandAquaSage.copy(alpha = 0.50f),
     outline = Color(0xFFBAC8AE),
     outlineVariant = Color(0xFFD2DEC7),
@@ -193,25 +196,36 @@ private val SageGardenExtendedColors = SereneExtendedColors(
     mocha = BrandOliveGreen,
     mochaDark = BrandOliveInk,
     mochaSoft = BrandSage.copy(alpha = 0.30f),
+    sageDeep = BrandOliveGreen,
+    sageContainer = BotanicalSageContainer,
+    oliveGreen = BrandOliveGreen,
+    breathingInhale = BrandSage,
+    textPrimary = DarkEspressoText,
+    textSecondary = MutedTaupeText,
+    textSubtle = SubtleTaupeText,
 )
 
 private val LavenderCalmColorScheme = OliveCreamColorScheme.copy(
-    background = Color(0xFFF7F4FA),
-    primaryContainer = BrandSoftLilac.copy(alpha = 0.56f),
-    surfaceVariant = BrandSoftLilac.copy(alpha = 0.50f),
-    outline = Color(0xFFCEC0DC),
-    outlineVariant = Color(0xFFE0D7E9),
+    background = Color(0xFFF0E7F7),
+    primary = BrandDeepPlum,
+    primaryContainer = BrandLavender.copy(alpha = 0.48f),
+    surfaceVariant = BrandSoftLilac.copy(alpha = 0.78f),
+    outline = Color(0xFFC5B1D8),
+    outlineVariant = Color(0xFFDACCE8),
 )
 
 private val LavenderCalmExtendedColors = SereneExtendedColors(
-    canvas = Color(0xFFF7F4FA),
+    canvas = Color(0xFFF0E7F7),
     cardSurface = BrandPureWhite,
-    softSurface = BrandSoftLilac.copy(alpha = 0.48f),
-    warmBorder = Color(0xFFCEC0DC),
-    divider = Color(0xFFE0D7E9),
-    mocha = BrandOliveGreen,
+    softSurface = BrandSoftLilac.copy(alpha = 0.78f),
+    warmBorder = Color(0xFFC5B1D8),
+    divider = Color(0xFFDACCE8),
+    mocha = BrandDeepPlum,
     mochaDark = BrandDeepPlum,
-    mochaSoft = BrandSoftLilac.copy(alpha = 0.52f),
+    mochaSoft = BrandLavender.copy(alpha = 0.52f),
+    sageDeep = BrandDeepPlum,
+    sageContainer = BrandLavender.copy(alpha = 0.36f),
+    oliveGreen = BrandDeepPlum,
 )
 
 private val WarmStoneColorScheme = OliveCreamColorScheme.copy(
@@ -228,9 +242,9 @@ private val WarmStoneExtendedColors = SereneExtendedColors(
     softSurface = BrandWarmStone.copy(alpha = 0.44f),
     warmBorder = Color(0xFFCBBFA9),
     divider = Color(0xFFD6CCBA),
-    mocha = BrandOliveGreen,
-    mochaDark = BrandOliveInk,
-    mochaSoft = BrandWarmStone.copy(alpha = 0.46f),
+    mocha = BrandDeepPlum,
+    mochaDark = BrandDeepPlum,
+    mochaSoft = BrandSoftLilac.copy(alpha = 0.46f),
 )
 
 private val NocturnalPlumColorScheme = darkColorScheme(
@@ -250,10 +264,10 @@ private val NocturnalPlumColorScheme = darkColorScheme(
     onBackground = BrandCream,
     surface = BrandPlumSurface,
     onSurface = BrandCream,
-    surfaceVariant = BrandDeepPlum.copy(alpha = 0.48f),
-    onSurfaceVariant = BrandWarmStone,
-    outline = BrandWarmStone.copy(alpha = 0.30f),
-    outlineVariant = BrandWarmStone.copy(alpha = 0.22f),
+    surfaceVariant = BrandDeepPlum.copy(alpha = 0.56f),
+    onSurfaceVariant = BrandSoftLilac.copy(alpha = 0.82f),
+    outline = BrandLavender.copy(alpha = 0.34f),
+    outlineVariant = BrandLavender.copy(alpha = 0.22f),
     error = BrandLavender,
     onError = BrandNocturnalPlum,
     errorContainer = BrandDeepPlum,
@@ -264,32 +278,33 @@ private val NocturnalPlumExtendedColors = SereneExtendedColors(
     isDarkCanvas = true,
     canvas = BrandNocturnalPlum,
     cardSurface = BrandPlumSurface,
-    softSurface = BrandDeepPlum.copy(alpha = 0.46f),
-    warmBorder = BrandWarmStone.copy(alpha = 0.28f),
-    divider = BrandWarmStone.copy(alpha = 0.22f),
-    mocha = BrandSage,
+    softSurface = BrandDeepPlum.copy(alpha = 0.54f),
+    warmBorder = BrandLavender.copy(alpha = 0.32f),
+    divider = BrandLavender.copy(alpha = 0.22f),
+    mocha = BrandLavender,
     mochaDark = BrandCream,
-    mochaSoft = BrandDeepPlum.copy(alpha = 0.54f),
+    mochaSoft = BrandDeepPlum.copy(alpha = 0.62f),
     sage = BrandSage,
     sageLight = BrandAquaSage,
-    sageDeep = BrandCream,
+    sageDeep = BrandSoftLilac,
     sageContainer = BrandSage.copy(alpha = 0.24f),
     terracotta = BrandLavender,
     terracottaLight = BrandSoftLilac,
-    terracottaContainer = BrandLavender.copy(alpha = 0.24f),
+    terracottaContainer = BrandLavender.copy(alpha = 0.28f),
     espressoDark = BrandNocturnalPlum,
     espressoSurface = BrandPlumSurface,
-    espressoBorder = BrandWarmStone.copy(alpha = 0.28f),
+    espressoBorder = BrandLavender.copy(alpha = 0.32f),
     warmSandText = BrandCream,
-    warmSandMuted = BrandWarmStone,
+    warmSandMuted = BrandSoftLilac.copy(alpha = 0.80f),
     warmMochaIcon = BrandHoneyGold,
     textPrimary = BrandCream,
-    textSecondary = BrandWarmStone,
-    textSubtle = BrandWarmStone.copy(alpha = 0.88f),
+    textSecondary = BrandSoftLilac.copy(alpha = 0.84f),
+    textSubtle = BrandLavender.copy(alpha = 0.82f),
     coralAlert = BrandLavender,
-    coralContainer = BrandDeepPlum.copy(alpha = 0.55f),
+    coralContainer = BrandDeepPlum.copy(alpha = 0.60f),
     amberStar = BrandHoneyGold,
     sparkleAccent = BrandHoneyGold,
+    oliveGreen = BrandOliveGreen,
     quoteScrim = BrandNocturnalPlum,
 )
 
@@ -443,59 +458,64 @@ internal fun rememberBlendedDynamicPalette(
         )
         scheme to extended
     } else {
-        val blendedCanvas = lerp(BrandCream, dyn.background, 0.16f)
-        val blendedPrimary = ensureDarkAccentContrast(
-            lerp(BrandOliveGreen, dyn.primary, 0.42f),
+        val blendedCanvas = lerp(Color(0xFFF8F5FB), dyn.background, 0.14f)
+        val blendedOlive = ensureDarkAccentContrast(
+            lerp(BrandOliveGreen, dyn.primary, 0.34f),
             BrandOliveGreen,
         )
-        val blendedSage = lerp(BrandSage, dyn.secondary, 0.34f)
-        val blendedLavender = lerp(BrandLavender, dyn.tertiary, 0.36f)
-        val blendedSoftLilac = lerp(BrandSoftLilac, dyn.secondaryContainer, 0.32f)
-        val blendedAqua = lerp(BrandAquaSage, dyn.primaryContainer, 0.28f)
-        val blendedBorder = lerp(BrandWarmStone, dyn.outlineVariant, 0.28f)
-        val blendedDivider = lerp(BrandWarmStone, dyn.outlineVariant, 0.20f)
+        val blendedPlum = ensureDarkAccentContrast(
+            lerp(BrandDeepPlum, dyn.tertiary, 0.30f),
+            BrandDeepPlum,
+        )
+        val blendedSage = lerp(BrandSage, dyn.secondary, 0.30f)
+        val blendedLavender = lerp(BrandLavender, dyn.tertiary, 0.32f)
+        val blendedSoftLilac = lerp(BrandSoftLilac, dyn.secondaryContainer, 0.28f)
+        val blendedAqua = lerp(BrandAquaSage, dyn.primaryContainer, 0.26f)
+        val blendedBorder = lerp(Color(0xFFE4DCEF), dyn.outlineVariant, 0.22f)
+        val blendedDivider = lerp(Color(0xFFEDE6F5), dyn.outlineVariant, 0.16f)
 
         val scheme = OliveCreamColorScheme.copy(
-            primary = blendedPrimary,
+            primary = blendedOlive,
             onPrimary = BrandPureWhite,
-            primaryContainer = blendedSage.copy(alpha = 0.34f),
+            primaryContainer = blendedAqua.copy(alpha = 0.48f),
             onPrimaryContainer = BrandOliveInk,
-            secondary = blendedSage,
-            onSecondary = BrandOliveInk,
-            secondaryContainer = blendedSoftLilac.copy(alpha = 0.44f),
-            onSecondaryContainer = BrandOliveInk,
+            secondary = blendedPlum,
+            onSecondary = BrandPureWhite,
+            secondaryContainer = blendedSoftLilac.copy(alpha = 0.66f),
+            onSecondaryContainer = blendedPlum,
             tertiary = blendedLavender,
-            onTertiary = BrandOliveInk,
-            tertiaryContainer = blendedSoftLilac.copy(alpha = 0.50f),
-            onTertiaryContainer = BrandDeepPlum,
+            onTertiary = Color(0xFF241729),
+            tertiaryContainer = blendedSoftLilac.copy(alpha = 0.54f),
+            onTertiaryContainer = blendedPlum,
             background = blendedCanvas,
-            onBackground = BrandOliveInk,
+            onBackground = Color(0xFF241729),
             surface = BrandPureWhite,
-            onSurface = BrandOliveInk,
-            surfaceVariant = blendedSoftLilac.copy(alpha = 0.40f),
-            onSurfaceVariant = BrandMutedInk,
+            onSurface = Color(0xFF241729),
+            surfaceVariant = blendedSoftLilac.copy(alpha = 0.52f),
+            onSurfaceVariant = Color(0xFF5D4B66),
             outline = blendedBorder,
             outlineVariant = blendedDivider,
         )
         val extended = SereneExtendedColors(
             canvas = blendedCanvas,
             cardSurface = BrandPureWhite,
-            softSurface = blendedSoftLilac.copy(alpha = 0.42f),
+            softSurface = blendedSoftLilac.copy(alpha = 0.54f),
             warmBorder = blendedBorder,
             divider = blendedDivider,
-            mocha = blendedPrimary,
-            mochaDark = BrandOliveInk,
-            mochaSoft = blendedSoftLilac.copy(alpha = 0.46f),
+            mocha = blendedPlum,
+            mochaDark = blendedPlum,
+            mochaSoft = blendedLavender.copy(alpha = 0.36f),
             sage = blendedSage,
             sageLight = blendedAqua,
-            sageDeep = blendedPrimary,
-            sageContainer = blendedSage.copy(alpha = 0.28f),
+            sageDeep = blendedPlum,
+            sageContainer = blendedAqua.copy(alpha = 0.42f),
             terracotta = blendedLavender,
             terracottaLight = blendedSoftLilac,
-            terracottaContainer = blendedSoftLilac.copy(alpha = 0.46f),
-            oliveGreen = blendedPrimary,
+            terracottaContainer = blendedSoftLilac.copy(alpha = 0.60f),
+            oliveGreen = blendedOlive,
             lavender = blendedLavender,
             softLilac = blendedSoftLilac,
+            deepPlum = blendedPlum,
             aquaSage = blendedAqua,
         )
         scheme to extended
@@ -504,7 +524,7 @@ internal fun rememberBlendedDynamicPalette(
 
 val SereneShapes = Shapes(
     small = RoundedCornerShape(16.dp),
-    medium = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
@@ -515,13 +535,13 @@ object SereneTheme {
         get() = LocalSereneColors.current
 }
 
-private const val THEME_ANIM_MS = 320
+private const val THEME_ANIM_MS = 340
 
 @Composable
 private fun animColor(target: Color, label: String): Color {
     val color by animateColorAsState(
         targetValue = target,
-        animationSpec = tween(durationMillis = THEME_ANIM_MS),
+        animationSpec = tween(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing),
         label = label,
     )
     return color

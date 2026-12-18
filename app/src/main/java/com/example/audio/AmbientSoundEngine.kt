@@ -227,6 +227,7 @@ class AmbientSoundEngine(
         }
     }
 
+    @Synchronized
     fun start(preset: AmbientPreset? = null): Boolean {
         if (preset != null) {
             currentPreset = preset
@@ -440,7 +441,8 @@ class AmbientSoundEngine(
                         sampleIndex++
                     }
 
-                    track.write(buffer, 0, chunkSize)
+                    val written = track.write(buffer, 0, chunkSize)
+                    if (written < 0) break
                 }
             } catch (_: Exception) {
                 // Gracefully stop audio playback if device audio focus is interrupted
@@ -456,6 +458,7 @@ class AmbientSoundEngine(
         return true
     }
 
+    @Synchronized
     fun stop() {
         synthJob?.cancel()
         synthJob = null

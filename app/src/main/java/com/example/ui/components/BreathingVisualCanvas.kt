@@ -1,17 +1,24 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,8 +57,33 @@ fun MinimalConcentricBreathingCanvas(
     inhaleAuraColor: Color = SereneTheme.colors.sage,
     holdAuraColor: Color = SereneTheme.colors.aquaSage,
     exhaleAuraColor: Color = SereneTheme.colors.lavender,
+    hapticPulseEpoch: Int = 0,
+    touchPoint: Offset? = null,
 ) {
     val colors = SereneTheme.colors
+
+    // Expanding luminous pulse wave synced directly to each haptic timer tick
+    val hapticRipple = remember { Animatable(1f) }
+    LaunchedEffect(hapticPulseEpoch) {
+        if (hapticPulseEpoch > 0 && !isPaused) {
+            hapticRipple.snapTo(0f)
+            hapticRipple.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    // Smooth finger-rest aura state so touch feedback fades organically on release
+    var lastTouchPoint by remember { mutableStateOf<Offset?>(null) }
+    if (touchPoint != null) {
+        lastTouchPoint = touchPoint
+    }
+    val touchAuraStrength by animateFloatAsState(
+        targetValue = if (touchPoint != null) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "breathing_touch_aura",
+    )
     // True sinusoidal breath curve (0..1) for organic lung-like acceleration and deceleration
     val clamped = phaseProgress.coerceIn(0f, 1f)
     val sinusoidalProgress = (0.5 - 0.5 * cos(clamped * PI)).toFloat()
@@ -427,6 +459,57 @@ fun MinimalConcentricBreathingCanvas(
             center = center,
             style = Stroke(width = 0.75.dp.toPx()),
         )
+
+        // 7) Synced visual pulse ring radiating outward on every haptic phase/timer cue
+        val pulseVal = hapticRipple.value
+        if (pulseVal < 0.99f) {
+            val pulseAlpha = ((1f - pulseVal) * (1f - pulseVal)).coerceIn(0f, 1f) * ringsAlpha
+            val pulseR = middleR + (outerR * 1.18f - middleR) * pulseVal
+            drawCircle(
+                color = goldTrimColor.copy(alpha = 0.56f * pulseAlpha),
+                radius = pulseR,
+                center = center,
+                style = Stroke(width = (2.4f * pulseAlpha + 0.7f).dp.toPx()),
+            )
+            drawCircle(
+                color = ringColor.copy(alpha = 0.24f * pulseAlpha),
+                radius = pulseR * 0.94f,
+                center = center,
+                style = Stroke(width = (1.4f * pulseAlpha + 0.4f).dp.toPx()),
+            )
+        }
+
+        // 8) Tactile finger-rest aura & gentle concentric ripple when user touches the canvas
+        val activeTouch = lastTouchPoint
+        if (activeTouch != null && touchAuraStrength > 0.01f) {
+            val touchPulse = 0.5f + 0.5f * sin(leafFlutterPhase * 2.2f)
+            val touchRadius = minDim * (0.14f + 0.025f * touchPulse) * (0.75f + 0.25f * touchAuraStrength)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        goldTrimColor.copy(alpha = 0.34f * touchAuraStrength),
+                        ringColor.copy(alpha = 0.20f * touchAuraStrength),
+                        Color.Transparent,
+                    ),
+                    center = activeTouch,
+                    radius = touchRadius * 1.55f,
+                ),
+                radius = touchRadius * 1.55f,
+                center = activeTouch,
+            )
+            drawCircle(
+                color = goldTrimColor.copy(alpha = 0.48f * touchAuraStrength),
+                radius = touchRadius * 0.62f,
+                center = activeTouch,
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+            drawCircle(
+                color = colors.cream.copy(alpha = 0.28f * touchAuraStrength),
+                radius = touchRadius * (0.92f + 0.14f * touchPulse),
+                center = activeTouch,
+                style = Stroke(width = 0.85.dp.toPx()),
+            )
+        }
     }
 }
 

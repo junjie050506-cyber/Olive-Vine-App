@@ -2,13 +2,16 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -16,12 +19,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,9 +77,11 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.VoiceOverOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -95,13 +105,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -121,6 +135,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.audio.AmbientPreset
+import com.example.audio.BreathingVoiceGuide
 import com.example.data.ai.BreathingGoal
 import com.example.data.local.BreathingSessionEntity
 import com.example.ui.BreathPhase
@@ -131,7 +146,7 @@ import com.example.ui.components.MinimalConcentricBreathingCanvas
 import com.example.ui.components.OliveVineCornerSprigCanvas
 import com.example.ui.components.OliveVineOrnamentalDivider
 import com.example.ui.components.OliveVineWatercolorWaveHeader
-import com.example.ui.components.SampleAiNoticeBanner
+import com.example.ui.components.RollingCounterText
 import com.example.ui.components.SelfCompassionCanvasIllustration
 import com.example.ui.components.SereneHorizontalEdgeFadeOverlay
 import com.example.ui.components.SereneScrollAwareTopDivider
@@ -501,6 +516,11 @@ fun SoundscapeSetupScreen(
                         animationSpec = tween(220),
                         label = "goal_chip_border",
                     )
+                    val chipScale by animateFloatAsState(
+                        targetValue = if (selected) 1.03f else 1f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                        label = "goal_chip_scale",
+                    )
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = chipBg,
@@ -509,6 +529,10 @@ fun SoundscapeSetupScreen(
                             color = chipBorder,
                         ),
                         modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = chipScale
+                                scaleY = chipScale
+                            }
                             .heightIn(min = 48.dp)
                             .semantics(mergeDescendants = true) {
                                 this.selected = selected
@@ -690,11 +714,17 @@ fun SoundscapeSetupScreen(
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.textPrimary,
                         )
-                        Text(
-                            text = state.hapticTimerMode.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                        )
+                        AnimatedContent(
+                            targetState = state.hapticTimerMode.description,
+                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(130)) },
+                            label = "haptic_mode_desc",
+                        ) { desc ->
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                            )
+                        }
                     }
                 }
 
@@ -875,11 +905,6 @@ fun SoundscapeSetupScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        if (!viewModel.isLiveAiEnabled) {
-            SampleAiNoticeBanner()
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
         // Full-width Olive Green CTA Pill Button: "Generate ->"
         Button(
             onClick = {
@@ -982,214 +1007,329 @@ fun BreathingCountdownScreen(
         haptics.onCountdownBeat(state.countdownNumber)
     }
 
-    val pulseScale by animateFloatAsState(
-        targetValue = when (state.countdownNumber) {
-            3 -> 0.82f
-            2 -> 0.94f
-            else -> 1.06f
+    val clampedCount = state.countdownNumber.coerceIn(1, 3)
+    val dialProgress by animateFloatAsState(
+        targetValue = when (clampedCount) {
+            3 -> 0.34f
+            2 -> 0.67f
+            else -> 1f
         },
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessVeryLow),
-        label = "countdown_pulse",
+        animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+        label = "countdown_dial_progress",
     )
+
+    val haloBreathScale by animateFloatAsState(
+        targetValue = when (clampedCount) {
+            3 -> 0.90f
+            2 -> 0.97f
+            else -> 1.04f
+        },
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow),
+        label = "countdown_halo_scale",
+    )
+
+    val backgroundBrush = if (colors.isDarkCanvas) {
+        Brush.verticalGradient(
+            colors = listOf(
+                colors.canvas,
+                colors.softSurface,
+                colors.nocturnalPlum,
+            ),
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                colors.canvas,
+                colors.sageContainer.copy(alpha = 0.55f),
+                colors.breathingInhale.copy(alpha = 0.68f),
+            ),
+        )
+    }
+
+    val accentColor = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen
+    val trackColor = if (colors.isDarkCanvas) {
+        colors.warmBorder.copy(alpha = 0.45f)
+    } else {
+        colors.oliveGreen.copy(alpha = 0.14f)
+    }
+    val innerSurfaceColor = if (colors.isDarkCanvas) {
+        colors.cardSurface.copy(alpha = 0.92f)
+    } else {
+        colors.boneWhite.copy(alpha = 0.94f)
+    }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.canvas),
+            .background(backgroundBrush),
         contentAlignment = Alignment.Center,
     ) {
-        val isCompactHeight = maxHeight < 560.dp
-
-        OliveVineWatercolorWaveHeader(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isCompactHeight) 140.dp else 210.dp)
-                .align(Alignment.TopCenter),
-        )
-
-        // Subtle pulsing organic watercolor halo with crisp 1.dp Honey Gold hairline rings
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseR = size.minDimension * 0.34f * pulseScale
-            val stroke1 = Stroke(width = 1.dp.toPx())
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        colors.aquaSage.copy(alpha = 0.24f),
-                        colors.sage.copy(alpha = 0.12f),
-                        Color.Transparent,
-                    ),
-                    center = center,
-                    radius = baseR * 1.62f,
-                ),
-                radius = baseR * 1.62f,
-                center = center,
-            )
-            drawCircle(
-                color = colors.honeyGold.copy(alpha = 0.28f),
-                radius = baseR * 1.40f,
-                center = center,
-                style = stroke1,
-            )
-            drawCircle(
-                color = colors.lavender.copy(alpha = 0.20f),
-                radius = baseR * 1.12f,
-                center = center,
-            )
-            drawCircle(
-                color = colors.honeyGold.copy(alpha = 0.62f),
-                radius = baseR * 1.12f,
-                center = center,
-                style = Stroke(width = 1.25.dp.toPx()),
-            )
-            drawCircle(
-                color = if (colors.isDarkCanvas) colors.cardSurface.copy(alpha = 0.78f) else colors.boneWhite.copy(alpha = 0.84f),
-                radius = baseR * 0.82f,
-                center = center,
-            )
-            drawCircle(
-                color = colors.honeyGold.copy(alpha = if (colors.isDarkCanvas) 0.32f else 0.28f),
-                radius = baseR * 0.82f,
-                center = center,
-                style = Stroke(width = 0.75.dp.toPx()),
-            )
-            // Cardinal Honey Gold dew beads along the primary halo ring
-            val ringR = baseR * 1.12f
-            val dotR = 2.5.dp.toPx()
-            listOf(
-                Offset(center.x, center.y - ringR),
-                Offset(center.x + ringR, center.y),
-                Offset(center.x, center.y + ringR),
-                Offset(center.x - ringR, center.y),
-            ).forEach { pt ->
-                drawCircle(color = colors.honeyGold.copy(alpha = 0.82f), radius = dotR, center = pt)
-            }
-        }
-
-        // Accessible top-start Cancel button aligned to SereneTopBar 8dp grid
-        IconButton(
-            onClick = {
-                haptics.onSoftTap()
-                viewModel.stopAudioAndTimers()
-                onCancel()
-            },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .size(48.dp)
-                .testTag("countdown_cancel_button"),
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = colors.cardSurface.copy(alpha = if (colors.isDarkCanvas) 0.76f else 0.86f),
-                border = BorderStroke(1.dp, colors.warmBorder.copy(alpha = 0.85f)),
-                modifier = Modifier.size(40.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.action_cancel),
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
+        val isCompactHeight = maxHeight < 600.dp
+        val dialSize = if (isCompactHeight) 188.dp else 236.dp
 
         Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .fillMaxSize()
+                .widthIn(max = 560.dp)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = 24.dp,
-                    end = 24.dp,
-                    top = if (isCompactHeight) 56.dp else 0.dp,
-                    bottom = if (isCompactHeight) 16.dp else 0.dp,
-                ),
+                .padding(horizontal = 24.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 12.dp else 20.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = colors.cardSurface.copy(alpha = if (colors.isDarkCanvas) 0.88f else 0.94f),
-                border = BorderStroke(
-                    1.dp,
-                    colors.honeyGold.copy(alpha = if (colors.isDarkCanvas) 0.54f else 0.44f),
-                ),
+            // Top bar: balanced Cancel action + quiet threshold eyebrow
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                IconButton(
+                    onClick = {
+                        haptics.onSoftTap()
+                        viewModel.stopAudioAndTimers()
+                        onCancel()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(48.dp)
+                        .testTag("countdown_cancel_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        tint = if (colors.isDarkCanvas) colors.honeyGold else colors.sageDeep,
-                        modifier = Modifier.size(16.dp),
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.cardSurface.copy(alpha = if (colors.isDarkCanvas) 0.72f else 0.82f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (colors.isDarkCanvas) colors.warmBorder.copy(alpha = 0.6f) else colors.oliveGreen.copy(alpha = 0.16f),
+                        ),
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.action_cancel),
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "GET READY",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.sp,
+                    ),
+                    color = colors.textSecondary,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            // Self-contained tactile countdown dial: zero overlap with any surrounding copy
+            Box(
+                modifier = Modifier.size(dialSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val outerRadius = (size.minDimension / 2f) * haloBreathScale
+                    // Soft ambient radial breathing aura contained strictly inside the hero zone
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = if (colors.isDarkCanvas) 0.16f else 0.11f),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = outerRadius,
+                        ),
+                        radius = outerRadius,
+                        center = center,
                     )
+
+                    val strokeWidthPx = 4.dp.toPx()
+                    val ringInset = 18.dp.toPx()
+                    val arcDiameter = size.minDimension - ringInset * 2f
+                    val arcTopLeft = Offset(
+                        (size.width - arcDiameter) / 2f,
+                        (size.height - arcDiameter) / 2f,
+                    )
+                    val arcSize = Size(arcDiameter, arcDiameter)
+
+                    // Elevated tactile center medallion
+                    val innerRadius = (arcDiameter / 2f) - 10.dp.toPx()
+                    drawCircle(
+                        color = innerSurfaceColor,
+                        radius = innerRadius,
+                        center = center,
+                    )
+                    drawCircle(
+                        color = if (colors.isDarkCanvas) {
+                            colors.honeyGold.copy(alpha = 0.20f)
+                        } else {
+                            colors.oliveGreen.copy(alpha = 0.10f)
+                        },
+                        radius = innerRadius,
+                        center = center,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+
+                    // Circular progress track
+                    drawArc(
+                        color = trackColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round),
+                    )
+
+                    // Smooth sweep arc advancing on 3 -> 2 -> 1
+                    drawArc(
+                        color = accentColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * dialProgress,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round),
+                    )
+                }
+
+                // Non-overlapping sequential transition: outgoing digit exits before next enters
+                AnimatedContent(
+                    targetState = state.countdownNumber,
+                    transitionSpec = {
+                        (fadeIn(tween(durationMillis = 220, delayMillis = 90, easing = FastOutSlowInEasing)) +
+                            scaleIn(
+                                initialScale = 0.88f,
+                                animationSpec = tween(durationMillis = 220, delayMillis = 90, easing = FastOutSlowInEasing),
+                            )) togetherWith
+                            (fadeOut(tween(durationMillis = 95, easing = FastOutSlowInEasing)) +
+                                scaleOut(
+                                    targetScale = 1.06f,
+                                    animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing),
+                                ))
+                    },
+                    label = "countdown_number_anim",
+                ) { num ->
                     Text(
-                        text = "${state.plan.techniqueName} · ${state.cadenceLabel}",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                        text = num.toString(),
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = FrauncesFontFamily,
+                            fontSize = if (isCompactHeight) 68.sp else 88.sp,
+                            lineHeight = if (isCompactHeight) 74.sp else 94.sp,
+                            fontWeight = FontWeight.Normal,
                             fontFeatureSettings = "tnum",
                         ),
-                        color = colors.textPrimary,
+                        color = accentColor,
+                        modifier = Modifier
+                            .semantics {
+                                liveRegion = LiveRegionMode.Polite
+                                contentDescription = "Starting in $num"
+                            }
+                            .testTag("countdown_number_text"),
                     )
                 }
             }
 
-            AnimatedContent(
-                targetState = state.countdownNumber,
-                transitionSpec = {
-                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                        scaleIn(
-                            initialScale = 0.78f,
-                            animationSpec = tween(260, easing = FastOutSlowInEasing),
-                        )) togetherWith fadeOut(tween(180, easing = FastOutSlowInEasing))
-                },
-                label = "countdown_number_anim",
-            ) { num ->
-                Text(
-                    text = num.toString(),
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = PlusJakartaSansFontFamily,
-                        fontSize = if (isCompactHeight) 72.sp else 108.sp,
-                        lineHeight = if (isCompactHeight) 78.sp else 114.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.textPrimary,
-                    modifier = Modifier
-                        .semantics {
-                            liveRegion = LiveRegionMode.Polite
-                            contentDescription = "Starting in $num"
-                        }
-                        .testTag("countdown_number_text"),
-                )
-            }
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 20.dp else 32.dp))
 
+            // Editorial grounding phrase
             Text(
                 text = state.plan.groundingPhrase,
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = FrauncesFontFamily,
+                    fontSize = if (isCompactHeight) 22.sp else 26.sp,
+                    lineHeight = if (isCompactHeight) 28.sp else 34.sp,
                     fontWeight = FontWeight.Normal,
                 ),
                 color = colors.textPrimary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 12.dp),
             )
 
+            Spacer(modifier = Modifier.height(8.dp))
+
             Text(
-                text = state.plan.aiGuidanceSummary,
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Relax your shoulders and soften your jaw.",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = PlusJakartaSansFontFamily,
+                ),
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp),
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
+
+            Spacer(modifier = Modifier.weight(1.1f))
+
+            // Grounded Material 3 session cadence card at the bottom
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = colors.cardSurface.copy(alpha = if (colors.isDarkCanvas) 0.78f else 0.86f),
+                border = BorderStroke(
+                    1.dp,
+                    if (colors.isDarkCanvas) colors.warmBorder.copy(alpha = 0.65f) else colors.oliveGreen.copy(alpha = 0.14f),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = state.plan.techniqueName,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Inhale · Hold · Exhale rhythm",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (colors.isDarkCanvas) {
+                            colors.honeyGold.copy(alpha = 0.16f)
+                        } else {
+                            colors.oliveGreen.copy(alpha = 0.10f)
+                        },
+                    ) {
+                        Text(
+                            text = state.cadenceLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = PlusJakartaSansFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = accentColor,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
@@ -1205,10 +1345,12 @@ fun ImmersiveBreathingScreen(
     KeepScreenOnEffect()
 
     val colors = SereneTheme.colors
+    val context = LocalContext.current
     val state by viewModel.breathingState.collectAsStateWithLifecycle()
     val mixerState by viewModel.soundscapeMixer.collectAsStateWithLifecycle()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
     val haptics = LocalSereneHaptics.current
+    val voiceGuide = remember(context) { BreathingVoiceGuide(context) }
     var showLiveMixerSheet by remember { mutableStateOf(false) }
 
     SereneSystemBarsEffect(
@@ -1220,7 +1362,18 @@ fun ImmersiveBreathingScreen(
         viewModel.startBreathingSession(onSessionFinished = onSessionCompleted)
     }
 
-    // 1) Distinct tactile cue strictly on breathing phase transitions + visual ripple sync
+    // 1) Distinct tactile cue + soothing on-device voice guidance ("Breathe in", "Hold", "Breathe out", "Rest")
+    LaunchedEffect(state.phase, state.completedCycles, state.isPaused, state.voiceGuideEnabled, state.isMuted) {
+        if (state.isPaused || state.isMuted || !state.voiceGuideEnabled) {
+            voiceGuide.stop()
+        } else {
+            voiceGuide.speakPhase(
+                phase = state.phase,
+                masterVolume = mixerState.masterVolume,
+            )
+        }
+    }
+
     LaunchedEffect(state.phase, state.completedCycles) {
         if (!state.isPaused && hapticsEnabled && state.hapticTimerMode != HapticTimerMode.OFF) {
             when (state.phase) {
@@ -1251,6 +1404,7 @@ fun ImmersiveBreathingScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            voiceGuide.shutdown()
             viewModel.stopAudioAndTimers()
         }
     }
@@ -1293,6 +1447,10 @@ fun ImmersiveBreathingScreen(
     val seconds = state.remainingTotalSeconds % 60
     val timerFormatted = "%02d:%02d".format(minutes, seconds)
 
+    var chromeVisible by remember { mutableStateOf(true) }
+    var activeTouchPoint by remember { mutableStateOf<Offset?>(null) }
+    val showChrome = chromeVisible || state.isPaused
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -1300,7 +1458,8 @@ fun ImmersiveBreathingScreen(
     ) {
         val isCompactHeight = maxHeight < 580.dp
 
-        // Full-bleed concentric rings with phase-synced watercolor aura, Honey Gold hairlines, & orbiting leaves
+        // Full-bleed concentric rings with phase-synced watercolor aura, Honey Gold hairlines,
+        // haptic pulse wave, and direct finger-rest touch aura + tap-to-toggle chrome
         MinimalConcentricBreathingCanvas(
             phase = state.phase,
             phaseProgress = state.phaseProgress,
@@ -1310,10 +1469,41 @@ fun ImmersiveBreathingScreen(
             inhaleAuraColor = colors.sage,
             holdAuraColor = colors.aquaSage,
             exhaleAuraColor = colors.lavender,
-            modifier = Modifier.fillMaxSize(),
+            hapticPulseEpoch = state.hapticPulseEpoch,
+            touchPoint = activeTouchPoint,
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    val tapSlopPx = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val downPos = down.position
+                        val downTime = down.uptimeMillis
+                        activeTouchPoint = downPos
+                        var movedFar = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val activeChange = event.changes.firstOrNull { it.id == down.id }
+                            if (activeChange == null || !activeChange.pressed) {
+                                val elapsed = (activeChange?.uptimeMillis ?: downTime) - downTime
+                                if (!movedFar && elapsed < 360L) {
+                                    haptics.onSoftTap()
+                                    chromeVisible = !chromeVisible
+                                }
+                                activeTouchPoint = null
+                                break
+                            } else {
+                                activeTouchPoint = activeChange.position
+                                if ((activeChange.position - downPos).getDistance() > tapSlopPx) {
+                                    movedFar = true
+                                }
+                            }
+                        }
+                    }
+                },
         )
 
-        // Top Center: Frosted Soundscape Selector Pill
+        // Top Center: Frosted Soundscape Selector Pill (fades cleanly when chrome is toggled off)
         val topPillSurface by animateColorAsState(
             targetValue = if (state.isPaused) colors.deepPlum.copy(alpha = 0.56f) else colors.boneWhite.copy(alpha = 0.62f),
             animationSpec = tween(420, easing = FastOutSlowInEasing),
@@ -1324,55 +1514,132 @@ fun ImmersiveBreathingScreen(
             animationSpec = tween(420, easing = FastOutSlowInEasing),
             label = "breathing_top_pill_border",
         )
-        Box(
+        AnimatedVisibility(
+            visible = showChrome,
+            enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) + slideInVertically(
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
+                initialOffsetY = { -it / 2 },
+            ),
+            exit = fadeOut(tween(220, easing = FastOutSlowInEasing)) + slideOutVertically(
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                targetOffsetY = { -it / 2 },
+            ),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = if (isCompactHeight) 8.dp else 16.dp, start = 24.dp, end = 24.dp)
-                .heightIn(min = 48.dp)
-                .serenePressClickable(
-                    pressedScale = 0.96f,
-                    clipShape = RoundedCornerShape(50),
-                    onClick = {
-                        haptics.onSoftTap()
-                        showLiveMixerSheet = true
-                    },
-                )
-                .testTag("active_breathing_sound_pill"),
-            contentAlignment = Alignment.Center,
+                .padding(top = if (isCompactHeight) 8.dp else 16.dp, start = 24.dp, end = 24.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = topPillSurface,
-                border = BorderStroke(width = 1.dp, color = topPillBorder),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .serenePressClickable(
+                            pressedScale = 0.96f,
+                            clipShape = RoundedCornerShape(50),
+                            onClick = {
+                                haptics.onSoftTap()
+                                showLiveMixerSheet = true
+                            },
+                        )
+                        .testTag("active_breathing_sound_pill"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = "Choose ambient soundscape",
-                        tint = if (state.isPaused) colors.honeyGold else colors.oliveGreen,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = mixerState.activeSceneTitle,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = topPillSurface,
+                        border = BorderStroke(width = 1.dp, color = topPillBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = "Choose ambient soundscape",
+                                tint = if (state.isPaused) colors.honeyGold else colors.oliveGreen,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = mixerState.activeSceneTitle,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = animatedForeground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = animatedForeground,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+
+                // On-Device Voice Guidance Toggle ("Breathe in", "Hold", "Breathe out")
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics {
+                            selected = state.voiceGuideEnabled
+                            stateDescription = if (state.voiceGuideEnabled) "Voice guidance on" else "Voice guidance off"
+                        }
+                        .serenePressClickable(
+                            role = Role.Switch,
+                            pressedScale = 0.93f,
+                            clipShape = CircleShape,
+                            onClick = {
+                                val nextEnabled = viewModel.toggleVoiceGuide()
+                                haptics.onToggle(isOn = nextEnabled)
+                                if (!nextEnabled) {
+                                    voiceGuide.stop()
+                                }
+                            },
+                        )
+                        .testTag("active_breathing_voice_toggle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = topPillSurface,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (state.voiceGuideEnabled) {
+                                colors.honeyGold.copy(alpha = 0.78f)
+                            } else {
+                                topPillBorder
+                            },
                         ),
-                        color = animatedForeground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = animatedForeground,
-                        modifier = Modifier.size(16.dp),
-                    )
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (state.voiceGuideEnabled) {
+                                    Icons.Rounded.RecordVoiceOver
+                                } else {
+                                    Icons.Rounded.VoiceOverOff
+                                },
+                                contentDescription = if (state.voiceGuideEnabled) {
+                                    "Mute voice guidance"
+                                } else {
+                                    "Enable voice guidance"
+                                },
+                                tint = if (state.voiceGuideEnabled) {
+                                    if (state.isPaused) colors.honeyGold else colors.oliveGreen
+                                } else {
+                                    animatedForeground.copy(alpha = 0.52f)
+                                },
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1432,11 +1699,22 @@ fun ImmersiveBreathingScreen(
             animationSpec = tween(420, easing = FastOutSlowInEasing),
             label = "breathing_end_border",
         )
-        Column(
+        AnimatedVisibility(
+            visible = showChrome,
+            enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) + slideInVertically(
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
+                initialOffsetY = { it / 2 },
+            ),
+            exit = fadeOut(tween(220, easing = FastOutSlowInEasing)) + slideOutVertically(
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                targetOffsetY = { it / 2 },
+            ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = if (isCompactHeight) 14.dp else 28.dp),
+        ) {
+        Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 16.dp),
         ) {
@@ -1475,7 +1753,7 @@ fun ImmersiveBreathingScreen(
                 modifier = Modifier
                     .size(if (isCompactHeight) 56.dp else 64.dp)
                     .serenePressClickable(
-                        pressedScale = 0.92f,
+                        pressedScale = 0.90f,
                         clipShape = CircleShape,
                         onClick = {
                             haptics.onToggle(isOn = state.isPaused)
@@ -1485,12 +1763,21 @@ fun ImmersiveBreathingScreen(
                     .testTag("breathing_pause_button"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (state.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = if (state.isPaused) "Resume breathing" else "Pause breathing",
-                        tint = playPauseIconTint,
-                        modifier = Modifier.size(30.dp),
-                    )
+                    AnimatedContent(
+                        targetState = state.isPaused,
+                        transitionSpec = {
+                            (scaleIn(spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium), initialScale = 0.6f) + fadeIn(tween(160)))
+                                .togetherWith(scaleOut(tween(120), targetScale = 0.65f) + fadeOut(tween(120)))
+                        },
+                        label = "breathing_pause_icon",
+                    ) { paused ->
+                        Icon(
+                            imageVector = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = if (paused) "Resume breathing" else "Pause breathing",
+                            tint = playPauseIconTint,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
                 }
             }
 
@@ -1522,6 +1809,7 @@ fun ImmersiveBreathingScreen(
                 }
             }
         }
+        }
 
         if (showLiveMixerSheet) {
             SoundscapeMixerBottomSheet(
@@ -1545,9 +1833,21 @@ fun SessionCompletionScreen(
     val displayName by viewModel.displayName.collectAsStateWithLifecycle()
     val session = state.lastCompletedSession
 
+    var countersEntered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         haptics.onCelebration()
+        countersEntered = true
     }
+    val animatedScoreDelta by animateIntAsState(
+        targetValue = if (countersEntered) (session?.mindfulScoreDelta ?: 8) else 0,
+        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        label = "completion_score_delta",
+    )
+    val animatedStressDelta by animateIntAsState(
+        targetValue = if (countersEntered) (session?.stressDelta ?: -1) else 0,
+        animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
+        label = "completion_stress_delta",
+    )
 
     val completionScrollState = rememberScrollState()
     val isCompletionScrolled by remember { derivedStateOf { completionScrollState.canScrollBackward } }
@@ -1833,7 +2133,7 @@ fun SessionCompletionScreen(
                                 }
                             }
                             Text(
-                                text = "+${session?.mindfulScoreDelta ?: 8}",
+                                text = "+$animatedScoreDelta",
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontFamily = PlusJakartaSansFontFamily,
                                     fontWeight = FontWeight.SemiBold,
@@ -1936,7 +2236,7 @@ fun SessionCompletionScreen(
                                 }
                             }
                             Text(
-                                text = "${session?.stressDelta ?: -1}",
+                                text = "$animatedStressDelta",
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontFamily = PlusJakartaSansFontFamily,
                                     fontWeight = FontWeight.SemiBold,
@@ -2072,6 +2372,13 @@ fun KeyMetricsContent(
     val colors = SereneTheme.colors
     val haptics = LocalSereneHaptics.current
     val totalMinutes = sessions.sumOf { it.durationMinutes }.coerceAtLeast(25)
+    var metricsEntered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { metricsEntered = true }
+    val animatedTotalMinutes by animateIntAsState(
+        targetValue = if (metricsEntered) totalMinutes else 0,
+        animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+        label = "metrics_total_minutes",
+    )
     var selectedSessionId by remember(sessions) { mutableStateOf(sessions.firstOrNull()?.id) }
     val inspected = sessions.firstOrNull { it.id == selectedSessionId } ?: sessions.firstOrNull()
     val isLatestInspected = inspected == null || inspected.id == sessions.firstOrNull()?.id
@@ -2177,7 +2484,7 @@ fun KeyMetricsContent(
                             }
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "$totalMinutes min",
+                                text = "$animatedTotalMinutes min",
                                 style = MaterialTheme.typography.displayMedium.copy(
                                     fontFamily = PlusJakartaSansFontFamily,
                                     fontWeight = FontWeight.SemiBold,
@@ -2200,7 +2507,7 @@ fun KeyMetricsContent(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "${inspected?.dateLabel ?: "Tuesday, Jun 21, 2026"} • ${inspected?.timeLabel ?: "08:15 AM"}",
+                                text = "${inspected?.dateLabel ?: com.example.ui.utils.SereneDateProvider.todayFullDateLabel()} • ${inspected?.timeLabel ?: com.example.ui.utils.SereneDateProvider.currentTimeLabel()}",
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = PlusJakartaSansFontFamily,
                                     fontWeight = FontWeight.SemiBold,
@@ -2292,7 +2599,22 @@ fun KeyMetricsContent(
                             label = "Breath Cadence",
                             value = "$inhaleSec-$holdSec-$exhaleSec sec",
                         )
-                        // Visual proportional Olive & Vine breath ratio bar (Inhale Sage · Hold Gold · Exhale Lavender)
+                        // Smoothly animated proportional Olive & Vine breath ratio bar
+                        val animInhaleW by animateFloatAsState(
+                            targetValue = inhaleSec.toFloat(),
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                            label = "cadence_inhale_w",
+                        )
+                        val animHoldW by animateFloatAsState(
+                            targetValue = holdSec.toFloat().coerceAtLeast(0.01f),
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                            label = "cadence_hold_w",
+                        )
+                        val animExhaleW by animateFloatAsState(
+                            targetValue = exhaleSec.toFloat(),
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                            label = "cadence_exhale_w",
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2302,7 +2624,7 @@ fun KeyMetricsContent(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .weight(inhaleSec.toFloat())
+                                    .weight(animInhaleW.coerceAtLeast(0.1f))
                                     .height(5.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(colors.sage),
@@ -2310,7 +2632,7 @@ fun KeyMetricsContent(
                             if (holdSec > 0) {
                                 Box(
                                     modifier = Modifier
-                                        .weight(holdSec.toFloat())
+                                        .weight(animHoldW.coerceAtLeast(0.1f))
                                         .height(5.dp)
                                         .clip(RoundedCornerShape(50))
                                         .background(colors.honeyGold),
@@ -2318,7 +2640,7 @@ fun KeyMetricsContent(
                             }
                             Box(
                                 modifier = Modifier
-                                    .weight(exhaleSec.toFloat())
+                                    .weight(animExhaleW.coerceAtLeast(0.1f))
                                     .height(5.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(colors.lavender),
@@ -2427,7 +2749,11 @@ fun KeyMetricsContent(
                             .testTag("metrics_session_card_${item.id}"),
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier
+                                .animateContentSize(
+                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                                )
+                                .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(
@@ -2495,10 +2821,10 @@ fun KeyMetricsContent(
                                     )
                                 }
                             }
-                            // Visual session duration proportion track
+                            // Visual session duration proportion track animated on entry
                             val animatedDurationFraction by animateFloatAsState(
-                                targetValue = durationFraction,
-                                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                                targetValue = if (metricsEntered) durationFraction else 0.06f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
                                 label = "metrics_duration_bar_${item.id}",
                             )
                             Box(
@@ -2521,6 +2847,37 @@ fun KeyMetricsContent(
                                             },
                                         ),
                                 )
+                            }
+                            if (isSelected) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${item.timeLabel} · ${item.pauseEvents} pauses · ${item.disruptionCount} disruptions",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = item.stressTrendLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = if (colors.isDarkCanvas) colors.aquaSage else colors.sageDeep,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }

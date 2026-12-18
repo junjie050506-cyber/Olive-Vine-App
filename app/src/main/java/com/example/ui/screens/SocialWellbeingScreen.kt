@@ -3,18 +3,24 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,11 +67,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +84,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -97,6 +108,8 @@ import com.example.ui.SereneViewModel
 import androidx.compose.ui.graphics.Brush
 import com.example.ui.components.OliveVineCornerSprigCanvas
 import com.example.ui.components.OliveVineOrnamentalDivider
+import com.example.ui.components.RollingCounterText
+import com.example.ui.components.SerenePullToRefreshBox
 import com.example.ui.components.SereneScrollAwareTopDivider
 import com.example.ui.components.SereneSheetDragHandle
 import com.example.ui.components.SereneTopBar
@@ -105,6 +118,8 @@ import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.SereneTheme
 import com.example.ui.utils.LocalSereneHaptics
+import com.example.ui.utils.SereneDateProvider
+import kotlinx.coroutines.launch
 
 private data class MonthOption(
     val yearMonth: String,
@@ -113,11 +128,13 @@ private data class MonthOption(
     val startWeekdayOffset: Int, // 0 = Monday .. 6 = Sunday
 )
 
-private val MONTH_OPTIONS = listOf(
-    MonthOption("2026-12", "December 2026", 31, 1), // Dec 1, 2026 is Tuesday
-    MonthOption("2026-11", "November 2026", 30, 6), // Nov 1, 2026 is Sunday
-    MonthOption("2027-01", "January 2027", 31, 4),  // Jan 1, 2027 is Friday
-)
+private val MONTH_OPTIONS: List<MonthOption>
+    get() = SereneDateProvider.surroundingMonths().map {
+        MonthOption(it.yearMonth, it.label, it.daysInMonth, it.startWeekdayOffset)
+    }
+
+private val CHRONOLOGICAL_MONTHS: List<String>
+    get() = MONTH_OPTIONS.map { it.yearMonth }
 
 @Composable
 fun SocialWellbeingScreen(
@@ -198,6 +215,7 @@ fun SocialWellbeingContent(
     val selectedYearMonth by viewModel.selectedYearMonth.collectAsStateWithLifecycle()
     val monthCheckIns by viewModel.monthSocialCheckIns.collectAsStateWithLifecycle()
     val allCheckIns by viewModel.allSocialCheckIns.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
 
     val currentMonth = MONTH_OPTIONS.firstOrNull { it.yearMonth == selectedYearMonth } ?: MONTH_OPTIONS.first()
     val checkInsByDay = remember(monthCheckIns) { monthCheckIns.associateBy { it.dayOfMonth } }
@@ -220,12 +238,19 @@ fun SocialWellbeingContent(
     val leftPaneScrollState = rememberScrollState()
     val rightPaneScrollState = rememberScrollState()
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Transparent),
-        contentAlignment = Alignment.TopCenter,
+    SerenePullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = viewModel::refreshAppData,
+        indicatorStatusBarPadding = false,
+        darkSurface = true,
+        modifier = modifier.fillMaxSize(),
     ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Transparent),
+            contentAlignment = Alignment.TopCenter,
+        ) {
         val isTwoPane = maxWidth >= 680.dp
         val isScrolled by remember(isTwoPane) {
             derivedStateOf {
@@ -296,6 +321,16 @@ fun SocialWellbeingContent(
                             haptics.onSoftTap()
                             editingDay = day
                         },
+                        onStepMonth = { delta ->
+                            val idx = CHRONOLOGICAL_MONTHS.indexOf(currentMonth.yearMonth)
+                            if (idx != -1) {
+                                val nextIdx = (idx + delta).coerceIn(0, CHRONOLOGICAL_MONTHS.lastIndex)
+                                if (nextIdx != idx) {
+                                    haptics.onSegmentSelect()
+                                    viewModel.selectYearMonth(CHRONOLOGICAL_MONTHS[nextIdx])
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -356,6 +391,16 @@ fun SocialWellbeingContent(
                                 haptics.onSoftTap()
                                 editingDay = day
                             },
+                            onStepMonth = { delta ->
+                                val idx = CHRONOLOGICAL_MONTHS.indexOf(currentMonth.yearMonth)
+                                if (idx != -1) {
+                                    val nextIdx = (idx + delta).coerceIn(0, CHRONOLOGICAL_MONTHS.lastIndex)
+                                    if (nextIdx != idx) {
+                                        haptics.onSegmentSelect()
+                                        viewModel.selectYearMonth(CHRONOLOGICAL_MONTHS[nextIdx])
+                                    }
+                                }
+                            },
                         )
                         Box(modifier = Modifier.padding(horizontal = 8.dp)) {
                             SocialCalendarLegend()
@@ -363,6 +408,7 @@ fun SocialWellbeingContent(
                     }
                 }
             }
+        }
         }
         }
     }
@@ -588,7 +634,7 @@ private fun SocialScoreHero(
     val targetSweep = ((heroScore ?: 0).coerceIn(0, 100) / 100f) * 360f
     val animatedSweep by animateFloatAsState(
         targetValue = targetSweep,
-        animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessLow),
         label = "social_hero_score_sweep",
     )
 
@@ -673,43 +719,43 @@ private fun SocialScoreHero(
                     }
                 }
             }
-            AnimatedContent(
-                targetState = heroScore,
-                transitionSpec = {
-                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                        scaleIn(initialScale = 0.92f, animationSpec = tween(260, easing = FastOutSlowInEasing))) togetherWith
-                        fadeOut(tween(160))
-                },
-                label = "social_hero_score_value",
-            ) { score ->
-                Row {
-                    Text(
-                        text = score?.toString() ?: "—",
+            if (heroScore != null) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    RollingCounterText(
+                        count = heroScore,
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = PlusJakartaSansFontFamily,
                             fontSize = 62.sp,
                             lineHeight = 66.sp,
                             fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
                         ),
                         color = colors.cream,
-                        modifier = Modifier
-                            .alignByBaseline()
-                            .testTag("social_hero_score_text"),
+                        modifier = Modifier.testTag("social_hero_score_text"),
                     )
-                    if (score != null) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "pts",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = FrauncesFontFamily,
-                                fontWeight = FontWeight.Normal,
-                            ),
-                            color = colors.honeyGold,
-                            modifier = Modifier.alignByBaseline(),
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "pts",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = FrauncesFontFamily,
+                            fontWeight = FontWeight.Normal,
+                        ),
+                        color = colors.honeyGold,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
                 }
+            } else {
+                Text(
+                    text = "—",
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontSize = 62.sp,
+                        lineHeight = 66.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colors.cream,
+                    modifier = Modifier.testTag("social_hero_score_text"),
+                )
             }
         }
         Surface(
@@ -836,13 +882,45 @@ private fun SocialCalendarGrid(
     currentMonth: MonthOption,
     checkInsByDay: Map<Int, SocialCheckInEntity>,
     onDayClick: (Int) -> Unit,
+    onStepMonth: (Int) -> Unit = {},
 ) {
     val colors = SereneTheme.colors
+    val scope = rememberCoroutineScope()
+    val dragOffsetX = remember { Animatable(0f) }
+
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = colors.espressoSurface.copy(alpha = 0.58f),
         border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.28f)),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(currentMonth.yearMonth) {
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        totalDrag += dragAmount
+                        scope.launch {
+                            dragOffsetX.snapTo((totalDrag * 0.28f).coerceIn(-68f, 68f))
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            dragOffsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
+                        }
+                    },
+                    onDragEnd = {
+                        val threshold = 72f
+                        when {
+                            totalDrag <= -threshold -> onStepMonth(+1)
+                            totalDrag >= threshold -> onStepMonth(-1)
+                        }
+                        scope.launch {
+                            dragOffsetX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium))
+                        }
+                    },
+                )
+            },
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             OliveVineCornerSprigCanvas(
@@ -880,28 +958,50 @@ private fun SocialCalendarGrid(
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
 
-                val totalCells = currentMonth.startWeekdayOffset + currentMonth.daysInMonth
-                val rowCount = (totalCells + 6) / 7
-
-                for (row in 0 until rowCount) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        for (col in 0 until 7) {
-                            val cellIndex = row * 7 + col
-                            val dayNum = cellIndex - currentMonth.startWeekdayOffset + 1
-                            if (dayNum in 1..currentMonth.daysInMonth) {
-                                val isToday = currentMonth.yearMonth == "2026-12" && dayNum == 14
-                                CalendarDayCell(
-                                    dayNumber = dayNum,
-                                    isToday = isToday,
-                                    checkIn = checkInsByDay[dayNum],
-                                    onClick = { onDayClick(dayNum) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
+                AnimatedContent(
+                    targetState = currentMonth,
+                    transitionSpec = {
+                        val oldIdx = CHRONOLOGICAL_MONTHS.indexOf(initialState.yearMonth)
+                        val newIdx = CHRONOLOGICAL_MONTHS.indexOf(targetState.yearMonth)
+                        val forward = newIdx >= oldIdx
+                        (slideInHorizontally(
+                            animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
+                            initialOffsetX = { width -> if (forward) width / 3 else -width / 3 },
+                        ) + fadeIn(tween(240, easing = FastOutSlowInEasing))).togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                targetOffsetX = { width -> if (forward) -width / 3 else width / 3 },
+                            ) + fadeOut(tween(170)),
+                        )
+                    },
+                    modifier = Modifier.graphicsLayer { translationX = dragOffsetX.value },
+                    label = "social_calendar_month_slide",
+                ) { month ->
+                    val totalCells = month.startWeekdayOffset + month.daysInMonth
+                    val rowCount = (totalCells + 6) / 7
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (row in 0 until rowCount) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                for (col in 0 until 7) {
+                                    val cellIndex = row * 7 + col
+                                    val dayNum = cellIndex - month.startWeekdayOffset + 1
+                                    if (dayNum in 1..month.daysInMonth) {
+                                        val isToday = month.yearMonth == SereneDateProvider.todayYearMonth() &&
+                                            dayNum == SereneDateProvider.todayDayOfMonth()
+                                        CalendarDayCell(
+                                            dayNumber = dayNum,
+                                            isToday = isToday,
+                                            checkIn = if (month.yearMonth == currentMonth.yearMonth) checkInsByDay[dayNum] else null,
+                                            onClick = { onDayClick(dayNum) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
                     }
@@ -1036,8 +1136,25 @@ private fun CalendarDayCell(
         animationSpec = tween(220),
         label = "cal_day_border_$dayNumber",
     )
+    var previousLevel by remember(dayNumber) { mutableIntStateOf(level) }
+    val popScale = remember(dayNumber) { Animatable(1f) }
+    LaunchedEffect(level) {
+        if (level != previousLevel && level >= 0) {
+            popScale.snapTo(1.18f)
+            popScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium),
+            )
+        }
+        previousLevel = level
+    }
+
     Column(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = popScale.value
+                scaleY = popScale.value
+            }
             .heightIn(min = 58.dp)
             .serenePressClickable(
                 pressedScale = 0.93f,

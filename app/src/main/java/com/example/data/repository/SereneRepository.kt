@@ -7,6 +7,7 @@ import com.example.data.local.GratitudeEntryEntity
 import com.example.data.local.ReflectionQuoteEntity
 import com.example.data.local.SereneDao
 import com.example.data.local.SocialCheckInEntity
+import com.example.ui.utils.SereneDateProvider
 import kotlinx.coroutines.flow.Flow
 
 class SereneRepository(
@@ -28,36 +29,36 @@ class SereneRepository(
             dao.insertGratitudeAll(
                 listOf(
                     GratitudeEntryEntity(
-                        dateKey = "2026-06-21",
-                        displayDate = "Jun 21",
-                        fullDateLabel = "Tuesday, Jun 21, 2026",
+                        dateKey = SereneDateProvider.dateKeyOffset(0),
+                        displayDate = SereneDateProvider.displayDateOffset(0),
+                        fullDateLabel = SereneDateProvider.fullDateLabelOffset(0),
                         mainGratitude = "the sunshine",
                         smallAppreciation = "Morning Coffee",
                         thankfulFor = "My Best Friend",
                         createdAtMillis = now - 1_000L,
                     ),
                     GratitudeEntryEntity(
-                        dateKey = "2026-06-20",
-                        displayDate = "Jun 20",
-                        fullDateLabel = "Monday, Jun 20, 2026",
+                        dateKey = SereneDateProvider.dateKeyOffset(-1),
+                        displayDate = SereneDateProvider.displayDateOffset(-1),
+                        fullDateLabel = SereneDateProvider.fullDateLabelOffset(-1),
                         mainGratitude = "the golden sunset",
                         smallAppreciation = "Quiet evening walk",
                         thankfulFor = "Calm breath",
                         createdAtMillis = now - 86_400_000L,
                     ),
                     GratitudeEntryEntity(
-                        dateKey = "2026-06-19",
-                        displayDate = "Jun 19",
-                        fullDateLabel = "Sunday, Jun 19, 2026",
+                        dateKey = SereneDateProvider.dateKeyOffset(-2),
+                        displayDate = SereneDateProvider.displayDateOffset(-2),
+                        fullDateLabel = SereneDateProvider.fullDateLabelOffset(-2),
                         mainGratitude = "my family",
                         smallAppreciation = "Warm homemade soup",
                         thankfulFor = "Shared laughter",
                         createdAtMillis = now - 2 * 86_400_000L,
                     ),
                     GratitudeEntryEntity(
-                        dateKey = "2026-06-18",
-                        displayDate = "Jun 18",
-                        fullDateLabel = "Saturday, Jun 18, 2026",
+                        dateKey = SereneDateProvider.dateKeyOffset(-3),
+                        displayDate = SereneDateProvider.displayDateOffset(-3),
+                        fullDateLabel = SereneDateProvider.fullDateLabelOffset(-3),
                         mainGratitude = "the gentle breeze",
                         smallAppreciation = "Unrushed morning pages",
                         thankfulFor = "Clear quiet mind",
@@ -71,11 +72,11 @@ class SereneRepository(
             dao.insertBreathingSessionsAll(
                 listOf(
                     BreathingSessionEntity(
-                        dateLabel = "Tuesday, Jun 21, 2026",
+                        dateLabel = SereneDateProvider.fullDateLabelOffset(0),
                         timeLabel = "08:15 AM",
                         durationMinutes = 15,
                         soundscapeName = "Chirping Birds",
-                        promptText = "Butterflies flapping their wings in an abandoned cave",
+                        promptText = "Gentle sunlight filtering through a quiet forest canopy",
                         inhaleSec = 4,
                         holdSec = 4,
                         exhaleSec = 6,
@@ -88,7 +89,7 @@ class SereneRepository(
                         createdAtMillis = now - 3_600_000L,
                     ),
                     BreathingSessionEntity(
-                        dateLabel = "Monday, Jun 20, 2026",
+                        dateLabel = SereneDateProvider.fullDateLabelOffset(-1),
                         timeLabel = "09:40 PM",
                         durationMinutes = 10,
                         soundscapeName = "Gentle Rain",
@@ -109,16 +110,20 @@ class SereneRepository(
         }
 
         if (dao.countSocialCheckIns() == 0) {
-            // Weighted to yield 81 pts ("Connected and supported") on December 2026
-            val decEntries = listOf(
-                1 to 5, 2 to 4, 3 to 5, 4 to 5, 5 to 4,
-                6 to 2, 7 to 5, 8 to 5, 9 to 5, 10 to 3,
-                11 to 0, 12 to 5, 13 to 4, 14 to 5, 15 to 0,
-                16 to 5, 17 to 4, 18 to 5, 19 to 5, 20 to 5,
-            ).map { (day, level) ->
+            val currentYm = SereneDateProvider.todayYearMonth()
+            val prevYm = SereneDateProvider.yearMonthOffset(-1)
+            val maxSeedDay = SereneDateProvider.todayDayOfMonth().coerceAtLeast(1)
+
+            val currentLevels = listOf(
+                5, 4, 5, 5, 4, 2, 5, 5, 5, 3,
+                0, 5, 4, 5, 0, 5, 4, 5, 5, 5,
+                4, 5, 4, 3, 5, 4, 5, 4, 5, 4, 5,
+            )
+            val currentEntries = (1..maxSeedDay).map { day ->
+                val level = currentLevels[(day - 1) % currentLevels.size]
                 SocialCheckInEntity(
-                    dateKey = "2026-12-${day.toString().padStart(2, '0')}",
-                    yearMonth = "2026-12",
+                    dateKey = "$currentYm-${day.toString().padStart(2, '0')}",
+                    yearMonth = currentYm,
                     dayOfMonth = day,
                     connectionLevel = level,
                     note = when (level) {
@@ -129,75 +134,52 @@ class SereneRepository(
                     },
                 )
             }
-            val novEntries = listOf(
+            val prevEntries = listOf(
                 2 to 4, 4 to 4, 6 to 3, 9 to 5, 12 to 4,
-                14 to 0, 17 to 5, 20 to 4, 24 to 5, 28 to 4, 29 to 3, 30 to 4,
+                14 to 0, 17 to 5, 20 to 4, 24 to 5, 28 to 4,
             ).map { (day, level) ->
                 SocialCheckInEntity(
-                    dateKey = "2026-11-${day.toString().padStart(2, '0')}",
-                    yearMonth = "2026-11",
+                    dateKey = "$prevYm-${day.toString().padStart(2, '0')}",
+                    yearMonth = prevYm,
                     dayOfMonth = day,
                     connectionLevel = level,
                     note = if (level == 0) "Low social energy day." else "Meaningful connection logged.",
                 )
             }
-            dao.upsertSocialCheckInsAll(decEntries + novEntries)
+            dao.upsertSocialCheckInsAll(currentEntries + prevEntries)
         }
 
         if (dao.countAppointments() == 0) {
             dao.insertAppointmentsAll(
                 listOf(
                     AppointmentEntity(
-                        dayKey = "2026-06-21",
-                        hourLabel = "7 AM",
-                        hourOrder = 7,
-                        doctorName = "Dr. Jamie F. Jones",
-                        specialty = "CBT Therapist",
-                        rating = 4.8f,
-                        topic = "Mindful Stress Reset 101",
-                        avatarColorIndex = 0,
-                    ),
-                    AppointmentEntity(
-                        dayKey = "2026-06-21",
-                        hourLabel = "9 AM",
-                        hourOrder = 9,
-                        doctorName = "Dr. Saylor Vance",
-                        specialty = "Neurologist",
-                        rating = 4.8f,
-                        topic = "Restorative Sleep & Focus",
-                        avatarColorIndex = 1,
-                    ),
-                    AppointmentEntity(
-                        dayKey = "2026-06-21",
-                        hourLabel = "12 PM",
-                        hourOrder = 12,
-                        doctorName = "Dr. Hannah Lector",
-                        specialty = "Certified Psychiatrist",
+                        dayKey = SereneDateProvider.dateKeyOffset(0),
+                        hourLabel = "10 AM",
+                        hourOrder = 10,
+                        doctorName = "Lalitha Manoharan",
+                        specialty = "Clinical Therapist",
                         rating = 4.9f,
-                        topic = "Emotional Grounding Check-in",
+                        topic = "Mindful Stress & Grounding",
                         avatarColorIndex = 2,
                     ),
                     AppointmentEntity(
-                        dayKey = "2026-06-21",
-                        hourLabel = "1 PM",
-                        hourOrder = 13,
-                        doctorName = "Dr. Julian Park",
-                        specialty = "Mindfulness Coach",
-                        rating = 4.8f,
-                        topic = "Breathwork & Anxiety Relief",
-                        avatarColorIndex = 3,
-                    ),
-                    AppointmentEntity(
-                        dayKey = "2026-06-23",
+                        dayKey = SereneDateProvider.dateKeyOffset(2),
                         hourLabel = "10 AM",
                         hourOrder = 10,
-                        doctorName = "Dr. Hannah Lector",
-                        specialty = "Certified Psychiatrist",
+                        doctorName = "Lalitha Manoharan",
+                        specialty = "Clinical Therapist",
                         rating = 4.9f,
                         topic = "Weekly Wellbeing Review",
                         avatarColorIndex = 2,
                     ),
                 ),
+            )
+        } else {
+            dao.normalizeTherapistInAppointments(
+                name = "Lalitha Manoharan",
+                specialty = "Clinical Therapist",
+                rating = 4.9f,
+                avatarColorIndex = 2,
             )
         }
 
@@ -206,34 +188,36 @@ class SereneRepository(
                 listOf(
                     ChatMessageEntity(
                         isUser = true,
-                        senderName = "Shinomiya",
+                        senderName = "You",
                         text = "Hi, I've felt drained lately and it's been hard to stay grounded during busy mornings.",
                         timeLabel = "11:24",
                         createdAtMillis = now - 600_000L,
                     ),
                     ChatMessageEntity(
                         isUser = false,
-                        senderName = "Dr. Hannah Lector",
+                        senderName = "Lalitha Manoharan",
                         text = "It sounds like you've been carrying a lot of quiet fatigue lately. That can feel heavy. What part of your morning feels most overwhelming right now?",
                         timeLabel = "11:25",
                         createdAtMillis = now - 540_000L,
                     ),
                     ChatMessageEntity(
                         isUser = true,
-                        senderName = "Shinomiya",
+                        senderName = "You",
                         text = "Mostly waking up and immediately rushing into messages before I even take a breath.",
                         timeLabel = "11:26",
                         createdAtMillis = now - 480_000L,
                     ),
                     ChatMessageEntity(
                         isUser = false,
-                        senderName = "Dr. Hannah Lector",
+                        senderName = "Lalitha Manoharan",
                         text = "That makes complete sense. Even two slow minutes of exhale-focused breathing before opening notifications can soften your nervous system. Would you like a gentle 3-step morning anchor?",
                         timeLabel = "11:27",
                         createdAtMillis = now - 420_000L,
                     ),
                 ),
             )
+        } else {
+            dao.normalizeTherapistInChat("Lalitha Manoharan")
         }
 
         if (dao.countQuotes() == 0) {
@@ -242,7 +226,7 @@ class SereneRepository(
                     ReflectionQuoteEntity(
                         quoteNumber = 99,
                         quoteText = "Stillness is not the absence of motion, but the quiet courage to meet each passing hour without losing your center.",
-                        author = "SereneSpace Daily Reflection",
+                        author = "Olive & Vine Daily Reflection",
                         loveCount = 125,
                         likeCount = 99,
                         shareCount = 7,
@@ -263,7 +247,7 @@ class SereneRepository(
                     ),
                     ReflectionQuoteEntity(
                         quoteNumber = 97,
-                        quoteText = "Small gratitude practiced gently turns an ordinary Tuesday into a sanctuary.",
+                        quoteText = "Small gratitude practiced gently turns an ordinary day into a sanctuary.",
                         author = "Botanical Mindfulness Notes",
                         loveCount = 142,
                         likeCount = 110,

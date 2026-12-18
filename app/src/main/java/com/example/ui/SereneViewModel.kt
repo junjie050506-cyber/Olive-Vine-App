@@ -19,7 +19,12 @@ import com.example.data.local.GratitudeEntryEntity
 import com.example.data.local.ReflectionQuoteEntity
 import com.example.data.local.SocialCheckInEntity
 import com.example.data.repository.SereneRepository
+import com.example.data.repository.UserProfileFirestoreRepository
+import com.example.ui.utils.SereneDateProvider
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,8 +36,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 enum class BreathPhase(val shortLabel: String) {
@@ -59,15 +63,8 @@ data class WeekDayItem(
     val fullDateLabel: String,
 )
 
-val SERENE_WEEK_DAYS: List<WeekDayItem> = listOf(
-    WeekDayItem("M", "20", "2026-06-20", "Jun 20", "Monday, Jun 20, 2026"),
-    WeekDayItem("T", "21", "2026-06-21", "Jun 21", "Tuesday, Jun 21, 2026"),
-    WeekDayItem("W", "22", "2026-06-22", "Jun 22", "Wednesday, Jun 22, 2026"),
-    WeekDayItem("T", "23", "2026-06-23", "Jun 23", "Thursday, Jun 23, 2026"),
-    WeekDayItem("F", "24", "2026-06-24", "Jun 24", "Friday, Jun 24, 2026"),
-    WeekDayItem("S", "25", "2026-06-25", "Jun 25", "Saturday, Jun 25, 2026"),
-    WeekDayItem("S", "26", "2026-06-26", "Jun 26", "Sunday, Jun 26, 2026"),
-)
+val SERENE_WEEK_DAYS: List<WeekDayItem>
+    get() = SereneDateProvider.currentWeekDays()
 
 data class StreakDayStatus(
     val dayLetter: String,
@@ -90,7 +87,7 @@ data class StreakDayStatus(
                     add(if (breathingMinutes > 0) "${breathingMinutes}m breathing" else "Breathing")
                 }
                 if (hasGratitude) add("Gratitude logged")
-                if (hasPauseCheckIn) add("Mindful pause")
+                if (hasPauseCheckIn) add("Daily check-in")
             }
             return if (parts.isEmpty()) {
                 "$shortDateLabel • Rest day — gentle progress counts"
@@ -120,7 +117,7 @@ data class MindfulnessStreakUiState(
 }
 
 data class BreathingSessionUiState(
-    val scenePrompt: String = "Butterflies flapping their wings in an abandoned cave",
+    val scenePrompt: String = "Gentle sunlight filtering through a quiet forest canopy",
     val selectedGoal: BreathingGoal = BreathingGoal.CALM_ANXIETY,
     val selectedPreset: AmbientPreset = AmbientPreset.CHIRPING_BIRDS,
     val hapticTimerMode: HapticTimerMode = HapticTimerMode.HEARTBEAT_TIMER,
@@ -135,7 +132,7 @@ data class BreathingSessionUiState(
         restSeconds = 0,
         groundingPhrase = "You are who you are.",
         recommendedPreset = AmbientPreset.CHIRPING_BIRDS,
-        isSampleResponse = true,
+        isSampleResponse = false,
     ),
     val countdownNumber: Int = 3,
     val remainingTotalSeconds: Int = 600,
@@ -151,6 +148,7 @@ data class BreathingSessionUiState(
     val pauseEvents: Int = 0,
     val isMuted: Boolean = false,
     val volume: Float = 0.65f,
+    val voiceGuideEnabled: Boolean = true,
     val lastCompletedSession: BreathingSessionEntity? = null,
 ) {
     val activePhaseCue: String
@@ -212,6 +210,7 @@ class SereneViewModel(
     private val aiRepository: WellnessAiRepository,
     private val soundEngine: AmbientSoundEngine = AmbientSoundEngine(),
     private val prefs: android.content.SharedPreferences? = null,
+    private val userProfileRepository: UserProfileFirestoreRepository? = null,
 ) : ViewModel() {
 
     val isLiveAiEnabled: Boolean = aiRepository.isLiveAiEnabled
@@ -225,7 +224,7 @@ class SereneViewModel(
     val allSocialCheckIns: StateFlow<List<SocialCheckInEntity>> = repository.allSocialCheckIns
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _selectedYearMonth = MutableStateFlow("2026-12")
+    private val _selectedYearMonth = MutableStateFlow(SereneDateProvider.todayYearMonth())
     val selectedYearMonth: StateFlow<String> = _selectedYearMonth.asStateFlow()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -249,11 +248,15 @@ class SereneViewModel(
     private val initialTargetMinutes: Int =
         (prefs?.getInt(PREF_TARGET_MINUTES, 10) ?: 10).coerceIn(1, 60)
 
+    private val initialVoiceGuideEnabled: Boolean =
+        prefs?.getBoolean(PREF_VOICE_GUIDE_ENABLED, true) ?: true
+
     private val _breathingState = MutableStateFlow(
         BreathingSessionUiState(
             hapticTimerMode = initialHapticMode,
             targetMinutes = initialTargetMinutes,
             remainingTotalSeconds = initialTargetMinutes * 60,
+            voiceGuideEnabled = initialVoiceGuideEnabled,
         ),
     )
     val breathingState: StateFlow<BreathingSessionUiState> = _breathingState.asStateFlow()
@@ -297,14 +300,17 @@ class SereneViewModel(
         }
     }
 
-    private val _selectedGratitudeDayKey = MutableStateFlow(SERENE_WEEK_DAYS[1].dateKey)
+    private val _selectedGratitudeDayKey = MutableStateFlow(SereneDateProvider.todayDateKey())
     val selectedGratitudeDayKey: StateFlow<String> = _selectedGratitudeDayKey.asStateFlow()
 
-    private val _selectedAppointmentDayKey = MutableStateFlow(SERENE_WEEK_DAYS[1].dateKey)
+    private val _selectedAppointmentDayKey = MutableStateFlow(SereneDateProvider.todayDateKey())
     val selectedAppointmentDayKey: StateFlow<String> = _selectedAppointmentDayKey.asStateFlow()
 
     private val _isChatSending = MutableStateFlow(false)
     val isChatSending: StateFlow<Boolean> = _isChatSending.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private val _isQuoteGenerating = MutableStateFlow(false)
     val isQuoteGenerating: StateFlow<Boolean> = _isQuoteGenerating.asStateFlow()
@@ -312,24 +318,104 @@ class SereneViewModel(
     private val _activeQuoteIndex = MutableStateFlow(0)
     val activeQuoteIndex: StateFlow<Int> = _activeQuoteIndex.asStateFlow()
 
-    private val _activeChatPersona = MutableStateFlow("Dr. Hannah Lector")
+    private val _activeChatPersona = MutableStateFlow("Lalitha Manoharan")
     val activeChatPersona: StateFlow<String> = _activeChatPersona.asStateFlow()
 
+    private val _authenticatedUid = MutableStateFlow<String?>(null)
+
+    private val _isGuestMode = MutableStateFlow(false)
+    val isGuestMode: StateFlow<Boolean> = _isGuestMode.asStateFlow()
+
+    private val _userEmail = MutableStateFlow<String?>(null)
+    val userEmail: StateFlow<String?> = _userEmail.asStateFlow()
+
+    private val _userPhotoUrl = MutableStateFlow<String?>(null)
+    val userPhotoUrl: StateFlow<String?> = _userPhotoUrl.asStateFlow()
+
     private val _displayName = MutableStateFlow(
-        prefs?.getString(PREF_DISPLAY_NAME, null)?.takeIf { it.isNotBlank() } ?: "Shinomiya",
+        prefs?.getString(PREF_DISPLAY_NAME, null)
+            ?.takeIf { it.isNotBlank() && it != "Shinomiya" }
+            ?: DEFAULT_DISPLAY_NAME,
     )
     val displayName: StateFlow<String> = _displayName.asStateFlow()
 
+    fun enterGuestSession() {
+        _authenticatedUid.value = null
+        _isGuestMode.value = true
+        _userEmail.value = null
+        _userPhotoUrl.value = null
+        _displayName.value = "Guest"
+    }
+
+    fun syncAuthenticatedUser(user: FirebaseUser) {
+        val uid = user.uid
+        _authenticatedUid.value = uid
+        _isGuestMode.value = false
+
+        val googleProvider = user.providerData.firstOrNull { it.providerId == "google.com" }
+        val googleEmail = (user.email ?: googleProvider?.email)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        _userEmail.value = googleEmail
+
+        val rawPhotoUrl = (user.photoUrl ?: googleProvider?.photoUrl)?.toString()
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        // Upgrade Google's default 96px thumbnail URL to crisp 256px for high-DPI Pixel displays
+        _userPhotoUrl.value = rawPhotoUrl?.replace("=s96-c", "=s256-c")
+
+        val previousUid = prefs?.getString(PREF_LAST_AUTH_UID, null)
+        val googleName = (user.displayName ?: googleProvider?.displayName)
+            ?.trim()
+            ?.take(80)
+            ?.takeIf { it.isNotBlank() }
+        if (googleName != null) {
+            _displayName.value = googleName
+            prefs?.edit()?.putString(PREF_DISPLAY_NAME, googleName)?.apply()
+        } else if (previousUid != uid || _displayName.value == "Guest") {
+            _displayName.value = DEFAULT_DISPLAY_NAME
+            prefs?.edit()?.remove(PREF_DISPLAY_NAME)?.apply()
+        }
+        prefs?.edit()?.putString(PREF_LAST_AUTH_UID, uid)?.apply()
+
+        val profileRepo = userProfileRepository ?: return
+        viewModelScope.launch {
+            val synced = profileRepo.syncSignedInUserProfile(
+                user = user,
+                fallbackName = googleName ?: _displayName.value,
+            )
+            synced.onSuccess { doc ->
+                val syncedName = googleName ?: doc.displayName.trim().takeIf { it.isNotBlank() }
+                if (syncedName != null) {
+                    _displayName.value = syncedName
+                    prefs?.edit()?.putString(PREF_DISPLAY_NAME, syncedName)?.apply()
+                }
+                val syncedEmail = googleEmail ?: doc.email?.trim()?.takeIf { it.isNotBlank() }
+                if (syncedEmail != null) {
+                    _userEmail.value = syncedEmail
+                }
+            }
+        }
+    }
+
     fun updateDisplayName(name: String) {
-        val cleaned = name.trim().ifBlank { "Shinomiya" }
+        val cleaned = name.trim().take(80).ifBlank { DEFAULT_DISPLAY_NAME }
         _displayName.value = cleaned
         prefs?.edit()?.putString(PREF_DISPLAY_NAME, cleaned)?.apply()
+
+        val uid = _authenticatedUid.value
+        val profileRepo = userProfileRepository
+        if (uid != null && profileRepo != null) {
+            viewModelScope.launch {
+                profileRepo.updateDisplayName(userId = uid, displayName = cleaned)
+            }
+        }
     }
 
     fun initialsFor(name: String): String {
         val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         return when {
-            parts.isEmpty() -> "SH"
+            parts.isEmpty() -> "OV"
             parts.size == 1 -> parts[0].take(2).uppercase(Locale.US)
             else -> "${parts.first().first()}${parts.last().first()}".uppercase(Locale.US)
         }
@@ -358,13 +444,23 @@ class SereneViewModel(
     )
     val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
 
+    private val _meditationTickIntensity = MutableStateFlow(
+        (prefs?.getFloat(PREF_MEDITATION_HAPTIC_INTENSITY, 0.70f) ?: 0.70f).coerceIn(0f, 1f),
+    )
+    val meditationTickIntensity: StateFlow<Float> = _meditationTickIntensity.asStateFlow()
+
+    private val _buttonPressIntensity = MutableStateFlow(
+        (prefs?.getFloat(PREF_BUTTON_HAPTIC_INTENSITY, 0.70f) ?: 0.70f).coerceIn(0f, 1f),
+    )
+    val buttonPressIntensity: StateFlow<Float> = _buttonPressIntensity.asStateFlow()
+
     private val _dailyReminderEnabled = MutableStateFlow(
-        prefs?.getBoolean(PREF_DAILY_REMINDER, true) ?: true,
+        prefs?.getBoolean(PREF_DAILY_REMINDER, false) ?: false,
     )
     val dailyReminderEnabled: StateFlow<Boolean> = _dailyReminderEnabled.asStateFlow()
 
     private val _todayPauseCompleted = MutableStateFlow(
-        prefs?.getBoolean(PREF_TODAY_PAUSE_DONE, false) ?: false,
+        prefs?.getBoolean(SereneDateProvider.todayPausePrefKey(), false) ?: false,
     )
     val todayPauseCompleted: StateFlow<Boolean> = _todayPauseCompleted.asStateFlow()
 
@@ -382,14 +478,38 @@ class SereneViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureSeeded()
+            runCatching { repository.ensureSeeded() }
+        }
+    }
+
+    fun refreshAppData() {
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                // Re-sync live Malaysia calendar state, today's pause check-in, and Room records
+                val todayKey = SereneDateProvider.todayDateKey()
+                val weekKeys = SereneDateProvider.currentWeekDays().map { it.dateKey }.toSet()
+                if (_selectedGratitudeDayKey.value !in weekKeys) {
+                    _selectedGratitudeDayKey.value = todayKey
+                }
+                if (_selectedAppointmentDayKey.value !in weekKeys) {
+                    _selectedAppointmentDayKey.value = todayKey
+                }
+                _todayPauseCompleted.value =
+                    prefs?.getBoolean(SereneDateProvider.todayPausePrefKey(), false) ?: false
+                runCatching { repository.ensureSeeded() }
+                delay(850L)
+            } finally {
+                _isRefreshing.value = false
+            }
         }
     }
 
     fun toggleTodayMindfulPause(): Boolean {
         val next = !_todayPauseCompleted.value
         _todayPauseCompleted.value = next
-        prefs?.edit()?.putBoolean(PREF_TODAY_PAUSE_DONE, next)?.apply()
+        prefs?.edit()?.putBoolean(SereneDateProvider.todayPausePrefKey(), next)?.apply()
         return next
     }
 
@@ -398,39 +518,33 @@ class SereneViewModel(
         gratitudes: List<GratitudeEntryEntity>,
         todayPause: Boolean,
     ): MindfulnessStreakUiState {
-        // Trailing 7-day mindfulness window ending on today (Tuesday, Jun 21, 2026)
-        val trailingWindow = listOf(
-            Triple("W", "15", "2026-06-15" to "Wed, Jun 15"),
-            Triple("T", "16", "2026-06-16" to "Thu, Jun 16"),
-            Triple("F", "17", "2026-06-17" to "Fri, Jun 17"),
-            Triple("S", "18", "2026-06-18" to "Sat, Jun 18"),
-            Triple("S", "19", "2026-06-19" to "Sun, Jun 19"),
-            Triple("M", "20", "2026-06-20" to "Mon, Jun 20"),
-            Triple("T", "21", "2026-06-21" to "Tue, Jun 21"),
-        )
+        val trailingWindow = SereneDateProvider.trailing7Days()
 
         val gratitudeDateKeys = gratitudes.map { it.dateKey }.toSet()
         val breathingByDateKey = mutableMapOf<String, Int>()
         sessions.forEach { session ->
-            val key = parseDateLabelToKey(session.dateLabel)
+            val key = SereneDateProvider.parseDateLabelToKey(session.dateLabel)
             if (key != null) {
                 breathingByDateKey[key] = (breathingByDateKey[key] ?: 0) + session.durationMinutes
             }
         }
 
-        val days = trailingWindow.map { (letter, num, keyAndShort) ->
-            val (dateKey, shortLabel) = keyAndShort
-            val isToday = dateKey == "2026-06-21"
-            val mins = breathingByDateKey[dateKey] ?: 0
+        val days = trailingWindow.map { dayMeta ->
+            val mins = breathingByDateKey[dayMeta.dateKey] ?: 0
+            val hasPause = if (dayMeta.isToday) {
+                todayPause
+            } else {
+                prefs?.getBoolean(SereneDateProvider.pausePrefKey(dayMeta.dateKey), false) ?: false
+            }
             StreakDayStatus(
-                dayLetter = letter,
-                dayNumber = num,
-                dateKey = dateKey,
-                shortDateLabel = shortLabel,
-                isToday = isToday,
+                dayLetter = dayMeta.dayLetter,
+                dayNumber = dayMeta.dayNumber,
+                dateKey = dayMeta.dateKey,
+                shortDateLabel = dayMeta.shortDateLabel,
+                isToday = dayMeta.isToday,
                 hasBreathing = mins > 0,
-                hasGratitude = dateKey in gratitudeDateKeys,
-                hasPauseCheckIn = isToday && todayPause,
+                hasGratitude = dayMeta.dateKey in gratitudeDateKeys,
+                hasPauseCheckIn = hasPause,
                 breathingMinutes = mins,
             )
         }
@@ -458,13 +572,6 @@ class SereneViewModel(
             todayHasGratitude = todayStatus.hasGratitude,
             todayPauseCompleted = todayPause,
         )
-    }
-
-    private fun parseDateLabelToKey(dateLabel: String): String? {
-        // Matches labels like "Tuesday, Jun 21, 2026" or "Monday, Jun 20, 2026"
-        val dayMatch = Regex("Jun\\s+(\\d{1,2})").find(dateLabel) ?: return null
-        val dayInt = dayMatch.groupValues[1].toIntOrNull() ?: return null
-        return "2026-06-${dayInt.toString().padStart(2, '0')}"
     }
 
     fun selectThemeMode(mode: com.example.ui.theme.SereneThemeMode) {
@@ -496,6 +603,29 @@ class SereneViewModel(
         prefs?.edit()?.putBoolean(PREF_HAPTICS_ENABLED, next)?.apply()
     }
 
+    fun setMeditationTickIntensity(intensity: Float) {
+        val clamped = intensity.coerceIn(0f, 1f)
+        _meditationTickIntensity.value = clamped
+        prefs?.edit()?.putFloat(PREF_MEDITATION_HAPTIC_INTENSITY, clamped)?.apply()
+    }
+
+    fun setButtonPressIntensity(intensity: Float) {
+        val clamped = intensity.coerceIn(0f, 1f)
+        _buttonPressIntensity.value = clamped
+        prefs?.edit()?.putFloat(PREF_BUTTON_HAPTIC_INTENSITY, clamped)?.apply()
+    }
+
+    fun applyHapticIntensityPreset(meditationIntensity: Float, buttonIntensity: Float) {
+        val med = meditationIntensity.coerceIn(0f, 1f)
+        val btn = buttonIntensity.coerceIn(0f, 1f)
+        _meditationTickIntensity.value = med
+        _buttonPressIntensity.value = btn
+        prefs?.edit()
+            ?.putFloat(PREF_MEDITATION_HAPTIC_INTENSITY, med)
+            ?.putFloat(PREF_BUTTON_HAPTIC_INTENSITY, btn)
+            ?.apply()
+    }
+
     fun setDailyReminderEnabled(enabled: Boolean) {
         _dailyReminderEnabled.value = enabled
         prefs?.edit()?.putBoolean(PREF_DAILY_REMINDER, enabled)?.apply()
@@ -521,17 +651,25 @@ class SereneViewModel(
         persistMixerPrefs(defaultMix, _soundscapeMixer.value.masterVolume, preset.displayName)
     }
 
-    // --- Ambient Soundscapes Player & Multi-Layer Volume Mixer ---
+    // --- Ambient Soundscapes Player & Multi-Layer Volume Mixer (Breathing Exercise Only) ---
+
+    fun stopAmbientPlayback() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (_soundscapeMixer.value.isPlaying || soundEngine.isPlaying()) {
+            soundEngine.stop()
+        }
+        if (_soundscapeMixer.value.isPlaying || _soundscapeMixer.value.sleepTimerRemainingSeconds != null) {
+            _soundscapeMixer.update { it.copy(isPlaying = false, sleepTimerRemainingSeconds = null) }
+        }
+    }
 
     fun toggleAmbientPlayback() {
         val current = _soundscapeMixer.value
         if (current.isPlaying) {
-            sleepTimerJob?.cancel()
-            sleepTimerJob = null
-            soundEngine.stop()
-            _soundscapeMixer.update { it.copy(isPlaying = false, sleepTimerRemainingSeconds = null) }
-        } else {
-            // Ensure at least one layer has audible gain before starting playback
+            stopAmbientPlayback()
+        } else if (breathingTimerJob?.isActive == true && !_breathingState.value.isPaused) {
+            // Only start audio while an active breathing exercise is running
             var layers = current.layerVolumes
             var title = current.activeSceneTitle
             var sceneId = current.activeSceneId
@@ -610,7 +748,7 @@ class SereneViewModel(
         _breathingState.update { it.copy(isMuted = nextMuted) }
     }
 
-    fun applyCuratedMix(scene: CuratedSoundscapeMix, autoPlay: Boolean = true) {
+    fun applyCuratedMix(scene: CuratedSoundscapeMix, autoPlay: Boolean = false) {
         val fullMap = AmbientSoundLayer.entries.associateWith { scene.layers[it] ?: 0f }
         soundEngine.applyLayerMix(fullMap)
         _soundscapeMixer.update {
@@ -622,7 +760,7 @@ class SereneViewModel(
             )
         }
         persistMixerPrefs(fullMap, _soundscapeMixer.value.masterVolume, scene.title)
-        if (autoPlay && !_soundscapeMixer.value.isPlaying) {
+        if (autoPlay && breathingTimerJob?.isActive == true && !_breathingState.value.isPaused && !_soundscapeMixer.value.isPlaying) {
             toggleAmbientPlayback()
         } else {
             soundEngine.setMuted(false)
@@ -720,38 +858,49 @@ class SereneViewModel(
         setAmbientMasterVolume(volume)
     }
 
+    fun toggleVoiceGuide(): Boolean {
+        val next = !_breathingState.value.voiceGuideEnabled
+        _breathingState.update { it.copy(voiceGuideEnabled = next) }
+        prefs?.edit()?.putBoolean(PREF_VOICE_GUIDE_ENABLED, next)?.apply()
+        return next
+    }
+
     fun generatePlanAndBeginCountdown(onReadyForCountdown: () -> Unit) {
+        if (_breathingState.value.isGeneratingPlan) return
         val current = _breathingState.value
         val prompt = current.scenePrompt.ifBlank {
-            "Butterflies flapping their wings in an abandoned cave"
+            "Gentle sunlight filtering through a quiet forest canopy"
         }
         viewModelScope.launch {
             _breathingState.update { it.copy(isGeneratingPlan = true) }
-            val plan = aiRepository.generateSoundscapePlan(
-                scenePrompt = prompt,
-                selectedPreset = current.selectedPreset,
-                goal = current.selectedGoal,
-            )
-            _breathingState.update {
-                it.copy(
-                    isGeneratingPlan = false,
-                    plan = plan,
-                    selectedPreset = plan.recommendedPreset,
-                    countdownNumber = 3,
-                    remainingTotalSeconds = current.targetMinutes * 60,
-                    elapsedSeconds = 0,
-                    phase = BreathPhase.INHALE,
-                    phaseRemainingSeconds = plan.inhaleSeconds,
-                    phaseTotalSeconds = plan.inhaleSeconds.coerceAtLeast(1),
-                    phaseProgress = 0f,
-                    completedCycles = 0,
-                    secondTickEpoch = 0,
-                    hapticPulseEpoch = 0,
-                    isPaused = false,
-                    pauseEvents = 0,
+            try {
+                val plan = aiRepository.generateSoundscapePlan(
+                    scenePrompt = prompt,
+                    selectedPreset = current.selectedPreset,
+                    goal = current.selectedGoal,
                 )
+                _breathingState.update {
+                    it.copy(
+                        plan = plan,
+                        selectedPreset = plan.recommendedPreset,
+                        countdownNumber = 3,
+                        remainingTotalSeconds = it.targetMinutes * 60,
+                        elapsedSeconds = 0,
+                        phase = BreathPhase.INHALE,
+                        phaseRemainingSeconds = plan.inhaleSeconds,
+                        phaseTotalSeconds = plan.inhaleSeconds.coerceAtLeast(1),
+                        phaseProgress = 0f,
+                        completedCycles = 0,
+                        secondTickEpoch = 0,
+                        hapticPulseEpoch = 0,
+                        isPaused = false,
+                        pauseEvents = 0,
+                    )
+                }
+                onReadyForCountdown()
+            } finally {
+                _breathingState.update { it.copy(isGeneratingPlan = false) }
             }
-            onReadyForCountdown()
         }
     }
 
@@ -908,41 +1057,57 @@ class SereneViewModel(
 
     fun stopAudioAndTimers() {
         countdownJob?.cancel()
+        countdownJob = null
         breathingTimerJob?.cancel()
+        breathingTimerJob = null
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
         soundEngine.stop()
-        _soundscapeMixer.update { it.copy(isPlaying = false) }
+        _soundscapeMixer.update { it.copy(isPlaying = false, sleepTimerRemainingSeconds = null) }
     }
 
     private suspend fun finalizeSession(earlyEnd: Boolean): Boolean {
         if (isFinalizingSession) return false
         isFinalizingSession = true
-        breathingTimerJob?.cancel()
+        val runningTimer = breathingTimerJob
+        if (runningTimer != null && currentCoroutineContext()[Job] != runningTimer) {
+            runningTimer.cancel()
+        }
+        breathingTimerJob = null
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
         soundEngine.stop()
-        _soundscapeMixer.update { it.copy(isPlaying = false) }
+        _soundscapeMixer.update { it.copy(isPlaying = false, sleepTimerRemainingSeconds = null) }
 
-        val s = _breathingState.value
-        val activeMixTitle = _soundscapeMixer.value.activeSceneTitle.ifBlank { s.selectedPreset.displayName }
-        val completedMinutes = (s.elapsedSeconds / 60).coerceAtLeast(1)
-        val timeFmt = SimpleDateFormat("hh:mm a", Locale.US)
-        val entity = BreathingSessionEntity(
-            dateLabel = "Tuesday, Jun 21, 2026",
-            timeLabel = timeFmt.format(Date()),
-            durationMinutes = if (earlyEnd) completedMinutes else s.targetMinutes,
-            soundscapeName = activeMixTitle,
-            promptText = s.scenePrompt,
-            inhaleSec = s.plan.inhaleSeconds,
-            holdSec = s.plan.holdSeconds,
-            exhaleSec = s.plan.exhaleSeconds,
-            earlyEnd = earlyEnd,
-            pauseEvents = s.pauseEvents,
-            disruptionCount = if (s.pauseEvents > 1) 1 else 0,
-            mindfulScoreDelta = if (earlyEnd) 5 else 8,
-            stressDelta = -1,
-            stressTrendLabel = "-15% vs last month",
-        )
-        val newId = repository.saveBreathingSession(entity)
-        _breathingState.update { it.copy(lastCompletedSession = entity.copy(id = newId)) }
-        return true
+        return try {
+            withContext(NonCancellable) {
+                val s = _breathingState.value
+                val activeMixTitle = _soundscapeMixer.value.activeSceneTitle.ifBlank { s.selectedPreset.displayName }
+                val completedMinutes = (s.elapsedSeconds / 60).coerceAtLeast(1)
+                val entity = BreathingSessionEntity(
+                    dateLabel = SereneDateProvider.todayFullDateLabel(),
+                    timeLabel = SereneDateProvider.currentTimeLabel(),
+                    durationMinutes = if (earlyEnd) completedMinutes else s.targetMinutes,
+                    soundscapeName = activeMixTitle,
+                    promptText = s.scenePrompt,
+                    inhaleSec = s.plan.inhaleSeconds,
+                    holdSec = s.plan.holdSeconds,
+                    exhaleSec = s.plan.exhaleSeconds,
+                    earlyEnd = earlyEnd,
+                    pauseEvents = s.pauseEvents,
+                    disruptionCount = if (s.pauseEvents > 1) 1 else 0,
+                    mindfulScoreDelta = if (earlyEnd) 5 else 8,
+                    stressDelta = -1,
+                    stressTrendLabel = "-15% vs last month",
+                )
+                val newId = repository.saveBreathingSession(entity)
+                _breathingState.update { it.copy(lastCompletedSession = entity.copy(id = newId)) }
+                true
+            }
+        } catch (e: Exception) {
+            isFinalizingSession = false
+            throw e
+        }
     }
 
     // --- Gratefulness Journal ---
@@ -1029,26 +1194,30 @@ class SereneViewModel(
     }
 
     fun generateNewReflectionQuote() {
+        if (_isQuoteGenerating.value) return
         viewModelScope.launch {
             _isQuoteGenerating.value = true
-            val existing = reflectionQuotes.value
-            val generated = aiRepository.generateReflectionQuote(existing.size)
-            val nextNumber = (existing.maxOfOrNull { it.quoteNumber } ?: 99) + 1
-            repository.addReflectionQuote(
-                ReflectionQuoteEntity(
-                    quoteNumber = nextNumber,
-                    quoteText = generated.quoteText,
-                    author = generated.author,
-                    loveCount = 1,
-                    likeCount = 1,
-                    shareCount = 0,
-                    isLoved = false,
-                    isLiked = false,
-                    isSaved = true,
-                ),
-            )
-            _activeQuoteIndex.value = 0
-            _isQuoteGenerating.value = false
+            try {
+                val existing = reflectionQuotes.value
+                val generated = aiRepository.generateReflectionQuote(existing.size)
+                val nextNumber = (existing.maxOfOrNull { it.quoteNumber } ?: 99) + 1
+                repository.addReflectionQuote(
+                    ReflectionQuoteEntity(
+                        quoteNumber = nextNumber,
+                        quoteText = generated.quoteText,
+                        author = generated.author,
+                        loveCount = 1,
+                        likeCount = 1,
+                        shareCount = 0,
+                        isLoved = false,
+                        isLiked = false,
+                        isSaved = true,
+                    ),
+                )
+                _activeQuoteIndex.value = 0
+            } finally {
+                _isQuoteGenerating.value = false
+            }
         }
     }
 
@@ -1151,29 +1320,31 @@ class SereneViewModel(
         val trimmed = rawText.trim()
         if (trimmed.isEmpty() || _isChatSending.value) return
         val persona = _activeChatPersona.value
-        val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
 
         viewModelScope.launch {
             _isChatSending.value = true
-            repository.addChatMessage(
-                ChatMessageEntity(
-                    isUser = true,
-                    senderName = _displayName.value,
-                    text = trimmed,
-                    timeLabel = timeFmt.format(Date()),
-                ),
-            )
-            val reply = aiRepository.sendWellnessChatMessage(trimmed, persona)
-            repository.addChatMessage(
-                ChatMessageEntity(
-                    isUser = false,
-                    senderName = persona,
-                    text = reply.message,
-                    timeLabel = timeFmt.format(Date()),
-                    isSampleNotice = reply.isSampleResponse,
-                ),
-            )
-            _isChatSending.value = false
+            try {
+                repository.addChatMessage(
+                    ChatMessageEntity(
+                        isUser = true,
+                        senderName = _displayName.value,
+                        text = trimmed,
+                        timeLabel = SereneDateProvider.currentChatTimeLabel(),
+                    ),
+                )
+                val reply = aiRepository.sendWellnessChatMessage(trimmed, persona)
+                repository.addChatMessage(
+                    ChatMessageEntity(
+                        isUser = false,
+                        senderName = persona,
+                        text = reply.message,
+                        timeLabel = SereneDateProvider.currentChatTimeLabel(),
+                        isSampleNotice = reply.isSampleResponse,
+                    ),
+                )
+            } finally {
+                _isChatSending.value = false
+            }
         }
     }
 
@@ -1185,28 +1356,34 @@ class SereneViewModel(
     }
 
     companion object {
+        private const val DEFAULT_DISPLAY_NAME = "Friend"
         private const val PREF_THEME_MODE = "serene_theme_mode_v3"
         private const val PREF_LAST_EARTHY_MODE = "serene_last_earthy_mode"
         private const val PREF_HAPTICS_ENABLED = "serene_haptics_enabled"
+        private const val PREF_MEDITATION_HAPTIC_INTENSITY = "serene_meditation_haptic_intensity"
+        private const val PREF_BUTTON_HAPTIC_INTENSITY = "serene_button_haptic_intensity"
         private const val PREF_DAILY_REMINDER = "serene_daily_reminder_enabled"
-        private const val PREF_TODAY_PAUSE_DONE = "serene_today_pause_2026_06_21"
         private const val PREF_HAPTIC_TIMER_MODE = "serene_haptic_timer_mode"
         private const val PREF_TARGET_MINUTES = "serene_target_minutes"
+        private const val PREF_VOICE_GUIDE_ENABLED = "serene_voice_guide_enabled"
         private const val PREF_MIXER_MASTER_VOL = "serene_mixer_master_vol"
         private const val PREF_MIXER_SCENE_TITLE = "serene_mixer_scene_title"
         private const val PREF_MIXER_LAYER_PREFIX = "serene_mixer_layer_"
         private const val PREF_DISPLAY_NAME = "serene_display_name"
+        private const val PREF_LAST_AUTH_UID = "serene_last_auth_uid"
 
         fun provideFactory(
             repository: SereneRepository,
             aiRepository: WellnessAiRepository,
             soundEngine: AmbientSoundEngine,
             prefs: android.content.SharedPreferences? = null,
+            userProfileRepository: UserProfileFirestoreRepository? = null,
         ): ViewModelProvider.Factory = provideFactory(
             repositoryProvider = { repository },
             aiRepositoryProvider = { aiRepository },
             soundEngineProvider = { soundEngine },
             prefsProvider = { prefs },
+            userProfileRepositoryProvider = { userProfileRepository },
         )
 
         fun provideFactory(
@@ -1214,6 +1391,7 @@ class SereneViewModel(
             aiRepositoryProvider: () -> WellnessAiRepository,
             soundEngineProvider: () -> AmbientSoundEngine,
             prefsProvider: () -> android.content.SharedPreferences? = { null },
+            userProfileRepositoryProvider: () -> UserProfileFirestoreRepository? = { null },
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1222,6 +1400,7 @@ class SereneViewModel(
                     aiRepository = aiRepositoryProvider(),
                     soundEngine = soundEngineProvider(),
                     prefs = prefsProvider(),
+                    userProfileRepository = userProfileRepositoryProvider(),
                 ) as T
             }
         }

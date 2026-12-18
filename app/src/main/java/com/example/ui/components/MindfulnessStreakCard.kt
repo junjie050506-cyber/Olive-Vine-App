@@ -2,21 +2,28 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,17 +39,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.SelfImprovement
-import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,9 +63,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +84,7 @@ import com.example.ui.theme.BrandOliveInk
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.SereneTheme
 import com.example.ui.utils.LocalSereneHaptics
+import com.example.ui.utils.SereneDateProvider
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -81,16 +97,14 @@ import kotlin.math.sin
 @Composable
 fun MindfulnessStreakCard(
     streakState: MindfulnessStreakUiState,
-    onStartBreathing: () -> Unit,
-    onOpenLogGratitude: () -> Unit,
-    onToggleMindfulPause: () -> Unit,
+    onDailyCheckIn: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = SereneTheme.colors
     val haptics = LocalSereneHaptics.current
 
     var inspectedDateKey by remember(streakState.last7Days) {
-        mutableStateOf(streakState.last7Days.lastOrNull()?.dateKey ?: "2026-12-14")
+        mutableStateOf(streakState.last7Days.lastOrNull()?.dateKey ?: SereneDateProvider.todayDateKey())
     }
     val inspectedDay = streakState.last7Days.firstOrNull { it.dateKey == inspectedDateKey }
         ?: streakState.last7Days.lastOrNull()
@@ -98,21 +112,41 @@ fun MindfulnessStreakCard(
     val dailyGoalFraction = streakState.todayHabitsCompleted / 3f
     val animatedRingSweep by animateFloatAsState(
         targetValue = dailyGoalFraction * 360f,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
         label = "streak_daily_ring_sweep",
     )
     val animatedMilestoneProgress by animateFloatAsState(
         targetValue = streakState.milestoneProgress,
-        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
         label = "streak_milestone_progress",
     )
 
     val allHabitsDone = streakState.todayHabitsCompleted >= 3
 
+    // Rewarding radial bloom + flame spring pop whenever today's habit count increases
+    var previousCompletedCount by remember { mutableIntStateOf(streakState.todayHabitsCompleted) }
+    val bloomProgress = remember { Animatable(1f) }
+    val flamePopScale = remember { Animatable(1f) }
+    LaunchedEffect(streakState.todayHabitsCompleted) {
+        if (streakState.todayHabitsCompleted > previousCompletedCount) {
+            bloomProgress.snapTo(0f)
+            flamePopScale.snapTo(1.26f)
+            flamePopScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+            )
+            bloomProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+            )
+        }
+        previousCompletedCount = streakState.todayHabitsCompleted
+    }
+
     val cardBorderColor by animateColorAsState(
         targetValue = when {
-            allHabitsDone && colors.isDarkCanvas -> colors.honeyGold.copy(alpha = 0.68f)
-            allHabitsDone -> colors.oliveGreen.copy(alpha = 0.72f)
+            allHabitsDone && colors.isDarkCanvas -> colors.honeyGold.copy(alpha = 0.48f)
+            allHabitsDone -> colors.oliveGreen.copy(alpha = 0.34f)
             else -> colors.warmBorder
         },
         animationSpec = tween(260),
@@ -120,51 +154,22 @@ fun MindfulnessStreakCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         color = colors.cardSurface,
         border = BorderStroke(
-            width = if (allHabitsDone) 1.25.dp else 1.dp,
+            width = 0.75.dp,
             color = cardBorderColor,
         ),
-        shadowElevation = 0.dp,
+        shadowElevation = if (colors.isDarkCanvas) 0.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_streak_tracker_card"),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    if (colors.isDarkCanvas) {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                if (allHabitsDone) colors.oliveGreen.copy(alpha = 0.18f) else colors.deepPlum.copy(alpha = 0.22f),
-                                colors.cardSurface,
-                            ),
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                if (allHabitsDone) colors.aquaSage.copy(alpha = 0.24f) else colors.softLilac.copy(alpha = 0.16f),
-                                colors.cardSurface,
-                            ),
-                        )
-                    },
-                ),
-        ) {
-            OliveVineCornerSprigCanvas(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(86.dp),
-                leafColor = colors.sage,
-                stemColor = colors.oliveGreen,
-                accentColor = colors.honeyGold,
-            )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // Top Row: Animated Daily Ritual Ring + Streak Count + Best Badge
             Row(
@@ -239,6 +244,30 @@ fun MindfulnessStreakCard(
                                     radius = size.minDimension / 2f,
                                     center = center,
                                 )
+                            }
+
+                            // Celebratory expanding botanical bloom ring + 6 radiating golden dew petals on habit completion
+                            val bloom = bloomProgress.value
+                            if (bloom < 0.99f) {
+                                val bloomAlpha = (1f - bloom).coerceIn(0f, 1f)
+                                val bloomR = outerRadius * (0.85f + 0.52f * bloom)
+                                drawCircle(
+                                    color = colors.honeyGold.copy(alpha = 0.65f * bloomAlpha),
+                                    radius = bloomR,
+                                    style = Stroke(width = (2.6f * bloomAlpha + 0.6f).dp.toPx()),
+                                )
+                                for (p in 0 until 6) {
+                                    val pRad = (p * 60.0 - 90.0) * PI / 180.0
+                                    val petalDist = outerRadius * (0.92f + 0.44f * bloom)
+                                    drawCircle(
+                                        color = if (p % 2 == 0) colors.honeyGold.copy(alpha = 0.85f * bloomAlpha) else colors.sage.copy(alpha = 0.85f * bloomAlpha),
+                                        radius = (2.4f * bloomAlpha + 0.5f).dp.toPx(),
+                                        center = Offset(
+                                            x = center.x + (petalDist * cos(pRad)).toFloat(),
+                                            y = center.y + (petalDist * sin(pRad)).toFloat(),
+                                        ),
+                                    )
+                                }
                             }
 
                             // Delicate outer hairline halo
@@ -339,7 +368,12 @@ fun MindfulnessStreakCard(
                                 1.dp,
                                 colors.honeyGold.copy(alpha = if (allHabitsDone) 0.72f else 0.55f),
                             ),
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier
+                                .size(38.dp)
+                                .graphicsLayer {
+                                    scaleX = flamePopScale.value
+                                    scaleY = flamePopScale.value
+                                },
                         ) {
                             Box(
                                 modifier = Modifier.background(
@@ -370,43 +404,31 @@ fun MindfulnessStreakCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = "${streakState.currentStreakDays} ${stringResource(R.string.streak_day_plural)}",
+                            RollingCounterText(
+                                count = streakState.currentStreakDays,
+                                suffix = " ${stringResource(R.string.streak_day_plural)}",
                                 style = MaterialTheme.typography.titleLarge.copy(
                                     fontFamily = PlusJakartaSansFontFamily,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
                                 ),
                                 color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .weight(1f, fill = false)
                                     .testTag("streak_count_text"),
                             )
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (colors.isDarkCanvas) colors.sageContainer else colors.aquaSage.copy(alpha = 0.62f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (allHabitsDone && colors.isDarkCanvas) {
-                                        colors.honeyGold.copy(alpha = 0.56f)
-                                    } else {
-                                        colors.warmBorder.copy(alpha = 0.72f)
-                                    },
-                                ),
+                                color = if (colors.isDarkCanvas) colors.sageContainer else colors.aquaSage.copy(alpha = 0.56f),
                             ) {
-                                Text(
-                                    text = "${streakState.todayHabitsCompleted}/3 today",
+                                RollingCounterText(
+                                    count = streakState.todayHabitsCompleted,
+                                    suffix = "/3 today",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = PlusJakartaSansFontFamily,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
                                     ),
-                                    color = if (colors.isDarkCanvas) colors.honeyGold else colors.sageDeep,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    color = if (colors.isDarkCanvas) colors.aquaSage else colors.oliveGreen,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                 )
                             }
                         }
@@ -434,8 +456,7 @@ fun MindfulnessStreakCard(
                 // Best Streak Trophy Pill
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = if (colors.isDarkCanvas) colors.softSurface else colors.cream,
-                    border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.55f)),
+                    color = if (colors.isDarkCanvas) colors.softSurface else colors.softSurface,
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -445,27 +466,44 @@ fun MindfulnessStreakCard(
                         Icon(
                             imageVector = Icons.Outlined.EmojiEvents,
                             contentDescription = stringResource(R.string.streak_best_label),
-                            tint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen,
+                            tint = if (colors.isDarkCanvas) colors.honeyGold else colors.deepPlum,
                             modifier = Modifier.size(16.dp),
                         )
-                        Text(
-                            text = "${streakState.bestStreakDays}d",
+                        RollingCounterText(
+                            count = streakState.bestStreakDays,
+                            suffix = "d",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = PlusJakartaSansFontFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
                             ),
                             color = colors.textPrimary,
-                            maxLines = 1,
                         )
                     }
                 }
             }
 
-            // 7-Day Interactive Streak Strip
+            // 7-Day Interactive Streak Strip (supports both tap and continuous horizontal finger scrub)
             if (streakState.last7Days.isNotEmpty()) {
+                var stripWidthPx by remember { mutableIntStateOf(0) }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { stripWidthPx = it.width }
+                        .pointerInput(streakState.last7Days) {
+                            detectHorizontalDragGestures { change, _ ->
+                                val width = stripWidthPx
+                                if (width > 0 && streakState.last7Days.isNotEmpty()) {
+                                    val fraction = (change.position.x / width.toFloat()).coerceIn(0f, 0.999f)
+                                    val idx = (fraction * streakState.last7Days.size).toInt()
+                                        .coerceIn(0, streakState.last7Days.lastIndex)
+                                    val targetKey = streakState.last7Days[idx].dateKey
+                                    if (targetKey != inspectedDateKey) {
+                                        haptics.onSliderStep()
+                                        inspectedDateKey = targetKey
+                                    }
+                                }
+                            }
+                        },
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     streakState.last7Days.forEach { day ->
@@ -492,118 +530,81 @@ fun MindfulnessStreakCard(
                     ) { summary ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = summary,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = PlusJakartaSansFontFamily,
+                                    fontFeatureSettings = "tnum",
+                                ),
                                 color = colors.textSecondary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${streakState.currentStreakDays}/${streakState.nextMilestoneDays}d",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = if (colors.isDarkCanvas) colors.honeyGold else colors.sageDeep,
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (colors.isDarkCanvas) colors.softSurface else colors.softLilac.copy(alpha = 0.60f),
+                            ) {
+                                Text(
+                                    text = "${streakState.currentStreakDays}/${streakState.nextMilestoneDays}d",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (colors.isDarkCanvas) colors.honeyGold else colors.deepPlum,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
                         }
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (colors.isDarkCanvas) colors.softSurface else colors.warmStone.copy(alpha = 0.36f),
-                    border = BorderStroke(
-                        0.75.dp,
-                        if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.28f) else colors.warmBorder.copy(alpha = 0.72f),
-                    ),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(9.dp),
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (colors.isDarkCanvas) colors.softSurface else colors.softLilac.copy(alpha = 0.55f),
+                        ),
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(animatedMilestoneProgress.coerceAtLeast(0.06f))
-                                .height(9.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            colors.honeyGold,
-                                            colors.sage,
-                                            if (colors.isDarkCanvas) colors.aquaSage else colors.oliveGreen,
-                                        ),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedMilestoneProgress.coerceAtLeast(0.06f))
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        colors.sage,
+                                        if (colors.isDarkCanvas) colors.aquaSage else colors.oliveGreen,
                                     ),
                                 ),
-                            contentAlignment = Alignment.CenterEnd,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(end = 2.dp)
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.boneWhite.copy(alpha = 0.85f)),
-                            )
-                        }
-                    }
+                            ),
+                    )
                 }
             }
 
-            // Quick Daily Habit Chips (48dp accessible touch height)
-            Row(
+            // Primary Daily Check-In Button (52dp accessible touch height)
+            DailyCheckInButton(
+                checkedIn = streakState.todayPauseCompleted,
+                onClick = {
+                    val willCompleteAll = !streakState.todayPauseCompleted &&
+                        streakState.todayHasBreathing &&
+                        streakState.todayHasGratitude
+                    when {
+                        willCompleteAll -> haptics.onCelebration()
+                        !streakState.todayPauseCompleted -> haptics.onConfirm()
+                        else -> haptics.onToggle(isOn = false)
+                    }
+                    onDailyCheckIn()
+                },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DailyHabitChip(
-                    label = stringResource(R.string.streak_habit_breathe),
-                    icon = Icons.Outlined.Spa,
-                    completed = streakState.todayHasBreathing,
-                    onClick = {
-                        haptics.onConfirm()
-                        onStartBreathing()
-                    },
-                    testTag = "streak_habit_breathe",
-                    modifier = Modifier.weight(1f),
-                )
-                DailyHabitChip(
-                    label = stringResource(R.string.streak_habit_gratitude),
-                    icon = Icons.Outlined.FavoriteBorder,
-                    completed = streakState.todayHasGratitude,
-                    onClick = {
-                        haptics.onConfirm()
-                        onOpenLogGratitude()
-                    },
-                    testTag = "streak_habit_gratitude",
-                    modifier = Modifier.weight(1f),
-                )
-                DailyHabitChip(
-                    label = stringResource(R.string.streak_habit_pause),
-                    icon = Icons.Outlined.SelfImprovement,
-                    completed = streakState.todayPauseCompleted,
-                    onClick = {
-                        val willCompleteAll = !streakState.todayPauseCompleted &&
-                            streakState.todayHasBreathing &&
-                            streakState.todayHasGratitude
-                        if (willCompleteAll) {
-                            haptics.onCelebration()
-                        } else {
-                            haptics.onToggle(isOn = !streakState.todayPauseCompleted)
-                        }
-                        onToggleMindfulPause()
-                    },
-                    testTag = "streak_habit_pause",
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+            )
         }
     }
 }
@@ -645,11 +646,22 @@ private fun StreakDayBubble(
         label = "streak_day_ind_${day.dateKey}",
     )
 
+    val bubbleScale by animateFloatAsState(
+        targetValue = if (selected) 1.09f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+        label = "streak_day_scale_${day.dateKey}",
+    )
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (selected) 16.dp else 4.dp,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        label = "streak_day_ind_w_${day.dateKey}",
+    )
+
     Column(
         modifier = modifier
             .heightIn(min = 64.dp)
             .serenePressClickable(
-                pressedScale = 0.95f,
+                pressedScale = 0.94f,
                 clipShape = RoundedCornerShape(16.dp),
                 onClick = onClick,
             )
@@ -683,7 +695,12 @@ private fun StreakDayBubble(
             } else {
                 null
             },
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier
+                .size(32.dp)
+                .graphicsLayer {
+                    scaleX = bubbleScale
+                    scaleY = bubbleScale
+                },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (day.isCompleted) {
@@ -710,10 +727,10 @@ private fun StreakDayBubble(
             }
         }
 
-        // Crisp 12dp Olive/Gold cadence underline dot for the currently inspected day
+        // Crisp Olive/Gold morphing cadence underline pill for the currently inspected day
         Box(
             modifier = Modifier
-                .width(12.dp)
+                .width(indicatorWidth)
                 .height(3.dp)
                 .clip(RoundedCornerShape(50))
                 .background(indicatorColor),
@@ -722,79 +739,101 @@ private fun StreakDayBubble(
 }
 
 @Composable
-private fun DailyHabitChip(
-    label: String,
-    icon: ImageVector,
-    completed: Boolean,
+private fun DailyCheckInButton(
+    checkedIn: Boolean,
     onClick: () -> Unit,
-    testTag: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = SereneTheme.colors
     val containerColor by animateColorAsState(
         targetValue = when {
-            completed && !colors.isDarkCanvas -> colors.aquaSage.copy(alpha = 0.56f)
-            completed -> colors.sageContainer
-            else -> colors.cardSurface
+            checkedIn && !colors.isDarkCanvas -> colors.aquaSage.copy(alpha = 0.54f)
+            checkedIn -> colors.sageContainer
+            else -> colors.oliveGreen
         },
-        animationSpec = tween(240),
-        label = "habit_chip_bg_$testTag",
+        animationSpec = tween(260),
+        label = "daily_checkin_bg",
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            completed && colors.isDarkCanvas -> colors.honeyGold.copy(alpha = 0.62f)
-            completed -> colors.oliveGreen.copy(alpha = 0.72f)
-            else -> colors.warmBorder
+            checkedIn && colors.isDarkCanvas -> colors.sage.copy(alpha = 0.45f)
+            checkedIn -> colors.oliveGreen.copy(alpha = 0.32f)
+            else -> colors.oliveGreen
         },
-        animationSpec = tween(240),
-        label = "habit_chip_border_$testTag",
+        animationSpec = tween(260),
+        label = "daily_checkin_border",
     )
     val contentColor by animateColorAsState(
         targetValue = when {
-            completed && colors.isDarkCanvas -> colors.honeyGold
-            completed -> colors.sageDeep
-            else -> colors.textPrimary
+            checkedIn && colors.isDarkCanvas -> colors.aquaSage
+            checkedIn -> colors.oliveGreen
+            else -> colors.boneWhite
         },
-        animationSpec = tween(240),
-        label = "habit_chip_content_$testTag",
+        animationSpec = tween(260),
+        label = "daily_checkin_content",
     )
 
     Surface(
         shape = RoundedCornerShape(50),
         color = containerColor,
-        border = BorderStroke(if (completed) 1.25.dp else 1.dp, borderColor),
+        border = BorderStroke(0.75.dp, borderColor),
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 52.dp)
+            .semantics(mergeDescendants = true) {
+                selected = checkedIn
+                stateDescription = if (checkedIn) "Checked in today" else "Not checked in yet"
+            }
             .serenePressClickable(
-                pressedScale = 0.96f,
+                role = Role.Button,
+                pressedScale = 0.97f,
                 clipShape = RoundedCornerShape(50),
                 onClick = onClick,
             )
-            .testTag(testTag),
+            .testTag("streak_daily_checkin_button"),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                imageVector = if (completed) Icons.Rounded.Check else icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            AnimatedContent(
+                targetState = checkedIn,
+                transitionSpec = {
+                    (scaleIn(spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMedium), initialScale = 0.55f) + fadeIn(tween(160)))
+                        .togetherWith(scaleOut(tween(120), targetScale = 0.65f) + fadeOut(tween(120)))
+                },
+                label = "daily_checkin_icon",
+            ) { isDone ->
+                Icon(
+                    imageVector = if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.TaskAlt,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            AnimatedContent(
+                targetState = checkedIn,
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                },
+                label = "daily_checkin_label",
+            ) { isDone ->
+                Text(
+                    text = stringResource(
+                        if (isDone) R.string.streak_daily_checkin_done else R.string.streak_daily_checkin_button,
+                    ),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = PlusJakartaSansFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

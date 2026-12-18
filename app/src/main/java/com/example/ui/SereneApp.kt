@@ -9,18 +9,16 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -31,11 +29,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.ui.components.AmbientMiniPlayerBar
 import com.example.ui.components.MainNavTab
 import com.example.ui.components.SereneBottomNavBar
 import com.example.ui.components.SereneNavigationRail
-import com.example.ui.screens.AmbientSoundscapesScreen
 import com.example.ui.screens.BreathingCountdownScreen
 import com.example.ui.screens.GratefulnessHomeScreen
 import com.example.ui.screens.HomeDashboardScreen
@@ -58,7 +54,6 @@ const val ROUTE_MINDFUL_AI = "mindful_ai"
 const val ROUTE_RESOURCES = "resources"
 const val ROUTE_PROFILE = "profile"
 const val ROUTE_SOUNDSCAPE_SETUP = "soundscape_setup"
-const val ROUTE_SOUNDSCAPE_MIXER = "soundscape_mixer"
 const val ROUTE_BREATHING_COUNTDOWN = "breathing_countdown"
 const val ROUTE_BREATHING_ACTIVE = "breathing_active"
 const val ROUTE_SESSION_COMPLETE = "session_complete"
@@ -72,16 +67,22 @@ const val ROUTE_VIDEO_CALL = "video_call"
 @Composable
 fun SereneApp(
     viewModel: SereneViewModel,
+    onSignOut: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_HOME
     val colors = SereneTheme.colors
-    val mixerState by viewModel.soundscapeMixer.collectAsStateWithLifecycle()
+
+    // Ensure ambient music only plays during an active breathing exercise
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != ROUTE_BREATHING_ACTIVE) {
+            viewModel.stopAmbientPlayback()
+        }
+    }
 
     val mainTabs = setOf(ROUTE_HOME, ROUTE_MINDFUL_AI, ROUTE_RESOURCES, ROUTE_PROFILE)
     val showPrimaryNav = currentRoute in mainTabs
-    val showMiniPlayer = showPrimaryNav && mixerState.isPlaying
     val activeTab = when (currentRoute) {
         ROUTE_MINDFUL_AI -> MainNavTab.MINDFUL_AI
         ROUTE_RESOURCES -> MainNavTab.RESOURCES
@@ -91,7 +92,6 @@ fun SereneApp(
 
     // Dynamic status & navigation bar contrast for every screen
     val isImmersiveDarkStatus = currentRoute in setOf(
-        ROUTE_QUOTE_DETAILS,
         ROUTE_VIDEO_CALL,
         ROUTE_SOCIAL_WELLBEING,
     ) || colors.isDarkCanvas
@@ -156,43 +156,12 @@ fun SereneApp(
                                     ),
                                 ),
                         ) {
-                            AmbientMiniPlayerBar(
-                                visible = showMiniPlayer,
-                                mixerState = mixerState,
-                                onOpenMixer = { navController.navigate(ROUTE_SOUNDSCAPE_MIXER) },
-                                onToggleMute = { viewModel.toggleAmbientMute() },
-                                onPausePlayback = { viewModel.toggleAmbientPlayback() },
-                            )
                             SereneBottomNavBar(
                                 currentTab = activeTab,
                                 onSelectTab = navigateToTab,
                                 onLaunchBreathing = {
                                     navController.navigate(ROUTE_SOUNDSCAPE_SETUP)
                                 },
-                            )
-                        }
-                    } else if (showMiniPlayer && useNavRail) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            colors.canvas.copy(alpha = 0.78f),
-                                            colors.canvas,
-                                        ),
-                                    ),
-                                )
-                                .navigationBarsPadding(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AmbientMiniPlayerBar(
-                                visible = true,
-                                mixerState = mixerState,
-                                onOpenMixer = { navController.navigate(ROUTE_SOUNDSCAPE_MIXER) },
-                                onToggleMute = { viewModel.toggleAmbientMute() },
-                                onPausePlayback = { viewModel.toggleAmbientPlayback() },
                             )
                         }
                     }
@@ -238,14 +207,12 @@ fun SereneApp(
                         HomeDashboardScreen(
                             viewModel = viewModel,
                             onStartBreathing = { navController.navigate(ROUTE_SOUNDSCAPE_SETUP) },
-                            onOpenSoundscapeMixer = { navController.navigate(ROUTE_SOUNDSCAPE_MIXER) },
                             onOpenMetrics = { navController.navigate(ROUTE_KEY_METRICS) },
                             onOpenSocialWellbeing = { navController.navigate(ROUTE_SOCIAL_WELLBEING) },
                             onOpenGratitude = { navigateToTab(MainNavTab.RESOURCES) },
                             onOpenLogGratitude = { navController.navigate(ROUTE_LOG_GRATITUDE) },
                             onOpenQuoteDetails = { navController.navigate(ROUTE_QUOTE_DETAILS) },
                             onOpenAppointments = { navController.navigate(ROUTE_APPOINTMENTS) },
-                            onStartVideoCall = { navController.navigate(ROUTE_VIDEO_CALL) },
                             contentPadding = effectivePadding,
                         )
                     }
@@ -253,7 +220,6 @@ fun SereneApp(
                     composable(ROUTE_MINDFUL_AI) {
                         MindfulChatScreen(
                             viewModel = viewModel,
-                            onStartVideoCall = { navController.navigate(ROUTE_VIDEO_CALL) },
                             contentPadding = effectivePadding,
                         )
                     }
@@ -272,9 +238,9 @@ fun SereneApp(
                             viewModel = viewModel,
                             onOpenSocialWellbeing = { navController.navigate(ROUTE_SOCIAL_WELLBEING) },
                             onOpenKeyMetrics = { navController.navigate(ROUTE_KEY_METRICS) },
-                            onOpenSoundscapes = { navController.navigate(ROUTE_SOUNDSCAPE_MIXER) },
                             onOpenAppointments = { navController.navigate(ROUTE_APPOINTMENTS) },
                             contentPadding = effectivePadding,
+                            onSignOut = onSignOut,
                         )
                     }
 
@@ -289,20 +255,6 @@ fun SereneApp(
                             onBack = { navController.popBackStack() },
                             onNavigateToCountdown = {
                                 navController.navigate(ROUTE_BREATHING_COUNTDOWN)
-                            },
-                        )
-                    }
-
-                    composable(
-                        route = ROUTE_SOUNDSCAPE_MIXER,
-                        enterTransition = { modalEnter },
-                        popExitTransition = { modalPopExit },
-                    ) {
-                        AmbientSoundscapesScreen(
-                            viewModel = viewModel,
-                            onBack = { navController.popBackStack() },
-                            onStartBreathing = {
-                                navController.navigate(ROUTE_SOUNDSCAPE_SETUP)
                             },
                         )
                     }
@@ -414,7 +366,6 @@ fun SereneApp(
                         TherapistAppointmentsScreen(
                             viewModel = viewModel,
                             onBack = { navController.popBackStack() },
-                            onStartVideoCall = { navController.navigate(ROUTE_VIDEO_CALL) },
                             onOpenChat = { navigateToTab(MainNavTab.MINDFUL_AI) },
                         )
                     }

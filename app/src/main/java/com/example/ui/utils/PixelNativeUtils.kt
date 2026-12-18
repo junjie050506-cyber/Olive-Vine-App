@@ -78,6 +78,8 @@ class SereneHaptics(
     context: Context?,
     private val composeHaptic: HapticFeedback?,
     val enabled: Boolean = true,
+    val meditationTickIntensity: Float = 0.70f,
+    val buttonPressIntensity: Float = 0.70f,
 ) {
     private val vibrator: Vibrator? = context?.let { ctx ->
         runCatching {
@@ -106,6 +108,22 @@ class SereneHaptics(
         }
     }
 
+    private fun hasButtonChannel(force: Boolean = false): Boolean =
+        (enabled || force) && (buttonPressIntensity > 0.01f || force)
+
+    private fun hasMeditationChannel(): Boolean =
+        enabled && meditationTickIntensity > 0.01f
+
+    private fun scaleForIntensity(base: Float, intensity: Float): Float {
+        val clamped = intensity.coerceIn(0f, 1f)
+        return (base * (0.25f + clamped * 1.15f)).coerceIn(0.08f, 1f)
+    }
+
+    private fun scaleAmplitudeForIntensity(base: Int, intensity: Float): Int {
+        val clamped = intensity.coerceIn(0f, 1f)
+        return (base * (0.25f + clamped * 1.15f)).toInt().coerceIn(18, 255)
+    }
+
     private fun vibrateOneShot(
         durationMs: Long,
         amplitude: Int,
@@ -130,14 +148,17 @@ class SereneHaptics(
 
     /** Gentle micro-tick for cards, links, back navigation, and dropdown opens. */
     fun onSoftTap() {
-        if (!enabled) return
+        if (!hasButtonChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.35f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                        scaleForIntensity(0.35f, buttonPressIntensity),
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
@@ -148,13 +169,20 @@ class SereneHaptics(
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.32f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(0.32f, buttonPressIntensity),
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
             }
         }
-        composeHaptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        vibrateOneShot(
+            durationMs = 10L,
+            amplitude = scaleAmplitudeForIntensity(52, buttonPressIntensity),
+            fallbackType = HapticFeedbackType.TextHandleMove,
+        )
     }
 
     /** Alias for soft tactile taps across existing call sites. */
@@ -162,20 +190,26 @@ class SereneHaptics(
 
     /** Crisp mechanical detent for navigation tabs, segmented controls, week days, and filter chips. */
     fun onSegmentSelect() {
-        if (!enabled) return
+        if (!hasButtonChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_CLICK)
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.45f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_CLICK,
+                        scaleForIntensity(0.45f, buttonPressIntensity),
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
             }
         }
-        vibrateOneShot(durationMs = 14L, amplitude = 68)
+        vibrateOneShot(
+            durationMs = 14L,
+            amplitude = scaleAmplitudeForIntensity(68, buttonPressIntensity),
+        )
     }
 
     /**
@@ -183,7 +217,8 @@ class SereneHaptics(
      * or a soft settling low tick when turning OFF.
      */
     fun onToggle(isOn: Boolean, force: Boolean = false) {
-        if (!enabled && !force) return
+        if (!hasButtonChannel(force = force)) return
+        val effectiveIntensity = if (force && buttonPressIntensity <= 0.01f) 0.55f else buttonPressIntensity
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             supportsPrimitives(
@@ -194,12 +229,22 @@ class SereneHaptics(
             runCatching {
                 val effect = if (isOn) {
                     VibrationEffect.startComposition()
-                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.36f)
-                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.64f, 38)
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                            scaleForIntensity(0.36f, effectiveIntensity),
+                        )
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_TICK,
+                            scaleForIntensity(0.64f, effectiveIntensity),
+                            38,
+                        )
                         .compose()
                 } else {
                     VibrationEffect.startComposition()
-                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.32f)
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                            scaleForIntensity(0.32f, effectiveIntensity),
+                        )
                         .compose()
                 }
                 vib.vibrate(effect)
@@ -211,18 +256,24 @@ class SereneHaptics(
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, if (isOn) 0.58f else 0.32f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(if (isOn) 0.58f else 0.32f, effectiveIntensity),
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
             }
         }
-        vibrateOneShot(durationMs = if (isOn) 20L else 12L, amplitude = if (isOn) 92 else 54)
+        vibrateOneShot(
+            durationMs = if (isOn) 20L else 12L,
+            amplitude = scaleAmplitudeForIntensity(if (isOn) 92 else 54, effectiveIntensity),
+        )
     }
 
     /** Warm double-beat confirmation for saving entries, launching sessions, booking, or sending messages. */
     fun onConfirm() {
-        if (!enabled) return
+        if (!hasButtonChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             supportsPrimitives(
@@ -232,19 +283,30 @@ class SereneHaptics(
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.50f)
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.72f, 45)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(0.50f, buttonPressIntensity),
+                    )
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_CLICK,
+                        scaleForIntensity(0.72f, buttonPressIntensity),
+                        45,
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
             }
         }
-        vibrateOneShot(durationMs = 24L, amplitude = 112, fallbackType = HapticFeedbackType.LongPress)
+        vibrateOneShot(
+            durationMs = 24L,
+            amplitude = scaleAmplitudeForIntensity(112, buttonPressIntensity),
+            fallbackType = HapticFeedbackType.LongPress,
+        )
     }
 
     /** Gentle 3-beat rising crescendo for completing a mindfulness session. */
     fun onCelebration() {
-        if (!enabled) return
+        if (!hasButtonChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             supportsPrimitives(
@@ -255,9 +317,20 @@ class SereneHaptics(
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.40f)
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.65f, 70)
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.78f, 85)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                        scaleForIntensity(0.40f, buttonPressIntensity),
+                    )
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(0.65f, buttonPressIntensity),
+                        70,
+                    )
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                        scaleForIntensity(0.78f, buttonPressIntensity),
+                        85,
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
@@ -271,26 +344,40 @@ class SereneHaptics(
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.55f)
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.75f, 80)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(0.55f, buttonPressIntensity),
+                    )
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                        scaleForIntensity(0.75f, buttonPressIntensity),
+                        80,
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
             }
         }
-        vibrateOneShot(durationMs = 42L, amplitude = 120, fallbackType = HapticFeedbackType.LongPress)
+        vibrateOneShot(
+            durationMs = 42L,
+            amplitude = scaleAmplitudeForIntensity(120, buttonPressIntensity),
+            fallbackType = HapticFeedbackType.LongPress,
+        )
     }
 
     /** Distinct soft thud for destructive actions such as cancelling an appointment or ending a call. */
     fun onDestructive() {
-        if (!enabled) return
+        if (!hasButtonChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_THUD)
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.60f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_THUD,
+                        scaleForIntensity(0.60f, buttonPressIntensity),
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
@@ -301,36 +388,50 @@ class SereneHaptics(
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_FALL, 0.62f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_QUICK_FALL,
+                        scaleForIntensity(0.62f, buttonPressIntensity),
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
             }
         }
-        vibrateOneShot(durationMs = 34L, amplitude = 135, fallbackType = HapticFeedbackType.LongPress)
+        vibrateOneShot(
+            durationMs = 34L,
+            amplitude = scaleAmplitudeForIntensity(135, buttonPressIntensity),
+            fallbackType = HapticFeedbackType.LongPress,
+        )
     }
 
     /** Crisp micro-detent tick as the user drags a continuous slider across notched intervals. */
     fun onSliderStep() {
-        if (!enabled) return
+        if (!hasButtonChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.28f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                        scaleForIntensity(0.28f, buttonPressIntensity),
+                    )
                     .compose()
                 vib.vibrate(effect)
                 return
             }
         }
-        composeHaptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        vibrateOneShot(
+            durationMs = 9L,
+            amplitude = scaleAmplitudeForIntensity(46, buttonPressIntensity),
+            fallbackType = HapticFeedbackType.TextHandleMove,
+        )
     }
 
     /** Gentle rising double-pulse cue when Inhale phase begins (eyes-closed friendly). */
     fun onBreathInhale() {
-        if (!enabled) return
+        if (!hasMeditationChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             supportsPrimitives(
@@ -340,8 +441,15 @@ class SereneHaptics(
         ) {
             runCatching {
                 val composition = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.45f)
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.72f, 110)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                        scaleForIntensity(0.45f, meditationTickIntensity),
+                    )
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(0.72f, meditationTickIntensity),
+                        110,
+                    )
                     .compose()
                 vib.vibrate(composition)
                 return
@@ -352,69 +460,101 @@ class SereneHaptics(
         ) {
             runCatching {
                 val composition = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.50f)
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.72f, 110)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(0.50f, meditationTickIntensity),
+                    )
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(0.72f, meditationTickIntensity),
+                        110,
+                    )
                     .compose()
                 vib.vibrate(composition)
                 return
             }
         }
-        vibrateOneShot(durationMs = 32L, amplitude = 95)
+        vibrateOneShot(
+            durationMs = 32L,
+            amplitude = scaleAmplitudeForIntensity(95, meditationTickIntensity),
+        )
     }
 
     /** Subtle poise pulse when Hold phase begins. */
     fun onBreathHold() {
-        if (!enabled) return
+        if (!hasMeditationChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
         ) {
             runCatching {
                 val composition = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.35f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                        scaleForIntensity(0.35f, meditationTickIntensity),
+                    )
                     .compose()
                 vib.vibrate(composition)
                 return
             }
         }
-        vibrateOneShot(durationMs = 20L, amplitude = 60)
+        vibrateOneShot(
+            durationMs = 20L,
+            amplitude = scaleAmplitudeForIntensity(60, meditationTickIntensity),
+        )
     }
 
     /** Soft settling release pulse when Exhale phase begins. */
     fun onBreathExhale() {
-        if (!enabled) return
+        if (!hasMeditationChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_SLOW_RISE)
         ) {
             runCatching {
                 val composition = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_SLOW_RISE, 0.55f)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_SLOW_RISE,
+                        scaleForIntensity(0.55f, meditationTickIntensity),
+                    )
                     .compose()
                 vib.vibrate(composition)
                 return
             }
         }
-        vibrateOneShot(durationMs = 48L, amplitude = 70)
+        vibrateOneShot(
+            durationMs = 48L,
+            amplitude = scaleAmplitudeForIntensity(70, meditationTickIntensity),
+        )
     }
 
     /** Ultra-gentle grounding settle cue when the post-exhale Rest phase begins (e.g., Box Breathing). */
     fun onBreathRest() {
-        if (!enabled) return
+        if (!hasMeditationChannel()) return
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
         ) {
             runCatching {
                 val composition = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.28f)
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.20f, 140)
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                        scaleForIntensity(0.28f, meditationTickIntensity),
+                    )
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                        scaleForIntensity(0.20f, meditationTickIntensity),
+                        140,
+                    )
                     .compose()
                 vib.vibrate(composition)
                 return
             }
         }
-        vibrateOneShot(durationMs = 16L, amplitude = 42)
+        vibrateOneShot(
+            durationMs = 16L,
+            amplitude = scaleAmplitudeForIntensity(42, meditationTickIntensity),
+        )
     }
 
     /**
@@ -427,13 +567,14 @@ class SereneHaptics(
         isExhale: Boolean,
         normalizedProgress: Float,
     ) {
-        if (!enabled) return
+        if (!hasMeditationChannel()) return
         val p = normalizedProgress.coerceIn(0f, 1f)
-        val scale = when {
+        val rawScale = when {
             isInhale -> 0.24f + (p * 0.34f)
             isExhale -> 0.46f - (p * 0.24f)
             else -> 0.22f
         }.coerceIn(0.18f, 0.62f)
+        val scale = scaleForIntensity(rawScale, meditationTickIntensity)
 
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -458,30 +599,93 @@ class SereneHaptics(
                 return
             }
         }
-        vibrateOneShot(durationMs = 12L, amplitude = (scale * 130f).toInt().coerceIn(28, 95))
+        vibrateOneShot(
+            durationMs = 12L,
+            amplitude = scaleAmplitudeForIntensity((rawScale * 130f).toInt(), meditationTickIntensity),
+        )
     }
 
     /** Escalating tactile countdown pulse (3 -> 2 -> 1) before the breathing session starts. */
     fun onCountdownBeat(secondsLeft: Int) {
-        if (!enabled) return
-        val intensity = when (secondsLeft) {
+        if (!hasMeditationChannel()) return
+        val baseIntensity = when (secondsLeft) {
             1 -> 0.68f
             2 -> 0.48f
             else -> 0.34f
         }
+        val scaled = scaleForIntensity(baseIntensity, meditationTickIntensity)
         val vib = vibrator
         if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_TICK)
         ) {
             runCatching {
                 val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, intensity)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, scaled)
                     .compose()
                 vib.vibrate(effect)
                 return
             }
         }
-        vibrateOneShot(durationMs = 18L, amplitude = (intensity * 145f).toInt().coerceIn(40, 120))
+        vibrateOneShot(
+            durationMs = 18L,
+            amplitude = scaleAmplitudeForIntensity((baseIntensity * 145f).toInt(), meditationTickIntensity),
+        )
+    }
+
+    /** Live preview pulse for customizing Meditation Tick vibration intensity. */
+    fun onPreviewMeditationTick(customIntensity: Float = meditationTickIntensity) {
+        if (!enabled || customIntensity <= 0.01f) return
+        val vib = vibrator
+        if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            supportsPrimitives(
+                VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+            )
+        ) {
+            runCatching {
+                val effect = VibrationEffect.startComposition()
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+                        scaleForIntensity(0.42f, customIntensity),
+                    )
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_TICK,
+                        scaleForIntensity(0.66f, customIntensity),
+                        95,
+                    )
+                    .compose()
+                vib.vibrate(effect)
+                return
+            }
+        }
+        vibrateOneShot(
+            durationMs = 24L,
+            amplitude = scaleAmplitudeForIntensity(90, customIntensity),
+        )
+    }
+
+    /** Live preview click for customizing Button Press vibration intensity. */
+    fun onPreviewButtonPress(customIntensity: Float = buttonPressIntensity) {
+        if (!enabled || customIntensity <= 0.01f) return
+        val vib = vibrator
+        if (vib != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            supportsPrimitives(VibrationEffect.Composition.PRIMITIVE_CLICK)
+        ) {
+            runCatching {
+                val effect = VibrationEffect.startComposition()
+                    .addPrimitive(
+                        VibrationEffect.Composition.PRIMITIVE_CLICK,
+                        scaleForIntensity(0.58f, customIntensity),
+                    )
+                    .compose()
+                vib.vibrate(effect)
+                return
+            }
+        }
+        vibrateOneShot(
+            durationMs = 16L,
+            amplitude = scaleAmplitudeForIntensity(84, customIntensity),
+        )
     }
 }
 
@@ -490,19 +694,35 @@ val LocalSereneHaptics = staticCompositionLocalOf {
 }
 
 @Composable
-fun rememberSereneHaptics(enabled: Boolean = true): SereneHaptics {
+fun rememberSereneHaptics(
+    enabled: Boolean = true,
+    meditationTickIntensity: Float = 0.70f,
+    buttonPressIntensity: Float = 0.70f,
+): SereneHaptics {
     val context = LocalContext.current
     val composeHaptic = LocalHapticFeedback.current
-    return remember(context, composeHaptic, enabled) {
-        SereneHaptics(context.applicationContext, composeHaptic, enabled)
+    return remember(context, composeHaptic, enabled, meditationTickIntensity, buttonPressIntensity) {
+        SereneHaptics(
+            context = context.applicationContext,
+            composeHaptic = composeHaptic,
+            enabled = enabled,
+            meditationTickIntensity = meditationTickIntensity,
+            buttonPressIntensity = buttonPressIntensity,
+        )
     }
 }
 
 @Composable
 fun ProvideSereneHaptics(
     enabled: Boolean,
+    meditationTickIntensity: Float = 0.70f,
+    buttonPressIntensity: Float = 0.70f,
     content: @Composable () -> Unit,
 ) {
-    val haptics = rememberSereneHaptics(enabled = enabled)
+    val haptics = rememberSereneHaptics(
+        enabled = enabled,
+        meditationTickIntensity = meditationTickIntensity,
+        buttonPressIntensity = buttonPressIntensity,
+    )
     CompositionLocalProvider(LocalSereneHaptics provides haptics, content = content)
 }

@@ -76,6 +76,16 @@ interface SereneDao {
     @Query("UPDATE appointments SET isCancelled = 0 WHERE id = :id")
     suspend fun restoreAppointment(id: Long)
 
+    @Query(
+        "UPDATE appointments SET doctorName = :name, specialty = :specialty, rating = :rating, avatarColorIndex = :avatarColorIndex WHERE doctorName != :name",
+    )
+    suspend fun normalizeTherapistInAppointments(
+        name: String,
+        specialty: String,
+        rating: Float,
+        avatarColorIndex: Int,
+    )
+
     // Chat Messages
     @Query("SELECT * FROM chat_messages ORDER BY createdAtMillis ASC, id ASC")
     fun observeChatMessages(): Flow<List<ChatMessageEntity>>
@@ -88,6 +98,9 @@ interface SereneDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChatMessagesAll(messages: List<ChatMessageEntity>)
+
+    @Query("UPDATE chat_messages SET senderName = :name WHERE isUser = 0 AND senderName != 'Mindful AI' AND senderName != :name")
+    suspend fun normalizeTherapistInChat(name: String)
 
     // Reflection Quotes
     @Query("SELECT * FROM reflection_quotes ORDER BY id DESC")

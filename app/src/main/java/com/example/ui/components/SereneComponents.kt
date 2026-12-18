@@ -1,17 +1,27 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,7 +89,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +102,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,13 +124,13 @@ import com.example.ui.utils.LocalSereneHaptics
 fun Modifier.serenePressScale(
     interactionSource: InteractionSource,
     enabled: Boolean = true,
-    pressedScale: Float = 0.97f,
+    pressedScale: Float = 0.96f,
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = 0.82f,
+            dampingRatio = 0.72f,
             stiffness = Spring.StiffnessMediumLow,
         ),
         label = "serene_press_scale",
@@ -122,6 +138,49 @@ fun Modifier.serenePressScale(
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale
+    }
+}
+
+/**
+ * Smooth vertical odometer-style rolling counter for live metrics, streaks, and scores.
+ */
+@Composable
+fun RollingCounterText(
+    count: Int,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    prefix: String = "",
+    suffix: String = "",
+    maxLines: Int = 1,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+) {
+    AnimatedContent(
+        targetState = count,
+        transitionSpec = {
+            val increasing = targetState >= initialState
+            val enterOffset: (Int) -> Int = { height -> if (increasing) height / 2 else -height / 2 }
+            val exitOffset: (Int) -> Int = { height -> if (increasing) -height / 2 else height / 2 }
+            (slideInVertically(
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                initialOffsetY = enterOffset,
+            ) + fadeIn(tween(180))).togetherWith(
+                slideOutVertically(
+                    animationSpec = tween(160, easing = FastOutSlowInEasing),
+                    targetOffsetY = exitOffset,
+                ) + fadeOut(tween(130)),
+            ).using(SizeTransform(clip = false))
+        },
+        modifier = modifier,
+        label = "rolling_counter_$prefix$suffix",
+    ) { animatedValue ->
+        Text(
+            text = "$prefix$animatedValue$suffix",
+            style = style.copy(fontFeatureSettings = "tnum"),
+            color = color,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
     }
 }
 
@@ -197,8 +256,11 @@ fun WarmInitialsAvatar(
     colorIndex: Int,
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
+    photoUrl: String? = null,
+    @DrawableRes drawableRes: Int? = null,
 ) {
     val palette = SereneTheme.colors
+    val context = LocalContext.current
     val bg = when (colorIndex % 4) {
         0 -> palette.mochaSoft
         1 -> palette.sageContainer
@@ -236,6 +298,29 @@ fun WarmInitialsAvatar(
             ),
             color = fg,
         )
+        if (drawableRes != null) {
+            Image(
+                painter = painterResource(id = drawableRes),
+                contentDescription = "Profile portrait",
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape),
+            )
+        } else if (!photoUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(photoUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = "Google account profile picture",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape),
+            )
+        }
     }
 }
 
@@ -249,6 +334,7 @@ fun SereneTopBar(
     darkTheme: Boolean = false,
     onBack: (() -> Unit)? = null,
     leadingAvatarInitials: String? = null,
+    leadingAvatarPhotoUrl: String? = null,
     onNotificationClick: (() -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
@@ -256,21 +342,21 @@ fun SereneTopBar(
     val haptics = LocalSereneHaptics.current
     val contentTint = if (darkTheme) colors.warmSandText else colors.textPrimary
     val pillBg = if (darkTheme) {
-        colors.nocturnalPlum.copy(alpha = 0.46f)
+        colors.nocturnalPlum.copy(alpha = 0.48f)
     } else {
-        colors.cardSurface.copy(alpha = if (colors.isDarkCanvas) 0.84f else 0.90f)
+        colors.cardSurface.copy(alpha = if (colors.isDarkCanvas) 0.88f else 0.96f)
     }
     val pillBorder = when {
-        darkTheme -> colors.honeyGold.copy(alpha = 0.42f)
-        colors.isDarkCanvas -> colors.honeyGold.copy(alpha = 0.34f)
-        else -> colors.warmBorder.copy(alpha = 0.88f)
+        darkTheme -> colors.lavender.copy(alpha = 0.28f)
+        colors.isDarkCanvas -> colors.lavender.copy(alpha = 0.24f)
+        else -> colors.warmBorder.copy(alpha = 0.85f)
     }
-    val pillElevation = if (darkTheme) 2.dp else 0.dp
+    val pillElevation = if (darkTheme || colors.isDarkCanvas) 0.dp else 1.dp
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -308,6 +394,7 @@ fun SereneTopBar(
                         initials = leadingAvatarInitials,
                         colorIndex = 0,
                         size = 40.dp,
+                        photoUrl = leadingAvatarPhotoUrl,
                     )
                 }
             }
@@ -394,23 +481,37 @@ fun HorizontalWeekStrip(
             val activeAccent = if (colors.isDarkCanvas) colors.honeyGold else colors.mocha
             val borderColor by animateColorAsState(
                 targetValue = if (isSelected) activeAccent else colors.warmBorder,
-                animationSpec = tween(220),
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                 label = "week_day_border_${day.dateKey}",
             )
             val cardColor by animateColorAsState(
                 targetValue = if (isSelected) colors.cardSurface else colors.cardSurface.copy(alpha = 0.78f),
-                animationSpec = tween(220),
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                 label = "week_day_bg_${day.dateKey}",
             )
+            val selectedScale by animateFloatAsState(
+                targetValue = if (isSelected) 1.04f else 1f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                label = "week_day_scale_${day.dateKey}",
+            )
+            val dotWidth by animateDpAsState(
+                targetValue = if (isSelected) 14.dp else 5.dp,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+                label = "week_day_dot_${day.dateKey}",
+            )
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = cardColor,
                 border = BorderStroke(
-                    width = if (isSelected) 1.5.dp else 1.dp,
+                    width = if (isSelected) 1.25.dp else 0.75.dp,
                     color = borderColor,
                 ),
-                shadowElevation = 0.dp,
+                shadowElevation = if (isSelected && !colors.isDarkCanvas) 2.dp else 0.dp,
                 modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = selectedScale
+                        scaleY = selectedScale
+                    }
                     .widthIn(min = 48.dp)
                     .heightIn(min = 74.dp)
                     .semantics(mergeDescendants = true) {
@@ -421,7 +522,7 @@ fun HorizontalWeekStrip(
                     .serenePressClickable(
                         role = Role.Tab,
                         pressedScale = 0.95f,
-                        clipShape = RoundedCornerShape(24.dp),
+                        clipShape = RoundedCornerShape(20.dp),
                         onClick = {
                             haptics.onSegmentSelect()
                             onSelectDate(day.dateKey)
@@ -481,7 +582,8 @@ fun HorizontalWeekStrip(
                         )
                         Box(
                             modifier = Modifier
-                                .size(if (isSelected) 6.dp else 5.dp)
+                                .width(dotWidth)
+                                .height(5.dp)
                                 .clip(CircleShape)
                                 .background(
                                     when {
@@ -1030,28 +1132,16 @@ fun SereneBottomNavBar(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = colors.cardSurface,
-        shadowElevation = if (colors.isDarkCanvas) 0.dp else 4.dp,
+        shadowElevation = if (colors.isDarkCanvas) 0.dp else 3.dp,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.34f) else colors.warmBorder,
+            width = 0.75.dp,
+            color = if (colors.isDarkCanvas) colors.warmBorder else colors.warmBorder.copy(alpha = 0.92f),
         ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            if (colors.isDarkCanvas) {
-                                colors.deepPlum.copy(alpha = 0.30f)
-                            } else {
-                                colors.softLilac.copy(alpha = 0.22f)
-                            },
-                            Color.Transparent,
-                        ),
-                    ),
-                )
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
@@ -1088,18 +1178,40 @@ fun SereneBottomNavBar(
                     modifier = Modifier.weight(1f),
                 )
 
-                // Center Hero Action: Olive & Vine 58.dp circular Olive Green pill with Honey Gold rim
+                // Center Hero Action: Olive & Vine 58.dp circular Olive Green pill with Honey Gold rim & living breathing halo
+                val fabBreathTransition = rememberInfiniteTransition(label = "nav_fab_breath")
+                val fabBreath by fabBreathTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "nav_fab_breath_phase",
+                )
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(62.dp)
+                            .graphicsLayer {
+                                val s = 0.96f + (0.10f * fabBreath)
+                                scaleX = s
+                                scaleY = s
+                                alpha = (0.10f + 0.16f * (1f - fabBreath)).coerceIn(0f, 0.28f)
+                            }
+                            .clip(CircleShape)
+                            .background(colors.sage.copy(alpha = 0.28f)),
+                    )
                     Surface(
                         shape = CircleShape,
                         color = colors.oliveGreen,
                         shadowElevation = if (colors.isDarkCanvas) 2.dp else 4.dp,
-                        border = BorderStroke(1.5.dp, colors.honeyGold.copy(alpha = 0.88f)),
+                        border = BorderStroke(1.25.dp, colors.honeyGold.copy(alpha = 0.78f)),
                         modifier = Modifier
-                            .size(58.dp)
+                            .size(56.dp)
                             .semantics { contentDescription = "Start guided breathing session" }
                             .serenePressClickable(
                                 role = Role.Button,
@@ -1204,43 +1316,68 @@ fun SereneNavigationRail(
             containerColor = Color.Transparent,
             contentColor = colors.textPrimary,
             header = {
+                val railBreathTransition = rememberInfiniteTransition(label = "rail_fab_breath")
+                val railBreath by railBreathTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "rail_fab_breath_phase",
+                )
                 Spacer(modifier = Modifier.height(14.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = colors.oliveGreen,
-                    shadowElevation = if (colors.isDarkCanvas) 2.dp else 4.dp,
-                    border = BorderStroke(1.5.dp, colors.honeyGold.copy(alpha = 0.88f)),
-                    modifier = Modifier
-                        .size(58.dp)
-                        .semantics { contentDescription = "Start guided breathing session" }
-                        .serenePressClickable(
-                            role = Role.Button,
-                            pressedScale = 0.94f,
-                            clipShape = CircleShape,
-                            onClick = {
-                                haptics.onConfirm()
-                                onLaunchBreathing()
-                            },
-                        )
-                        .testTag("rail_breathe_fab"),
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        colors.oliveGreen,
-                                        colors.deepPlum.copy(alpha = 0.72f),
+                            .size(64.dp)
+                            .graphicsLayer {
+                                val s = 0.94f + (0.14f * railBreath)
+                                scaleX = s
+                                scaleY = s
+                                alpha = (0.16f + 0.24f * (1f - railBreath)).coerceIn(0f, 0.42f)
+                            }
+                            .clip(CircleShape)
+                            .border(1.5.dp, colors.honeyGold, CircleShape)
+                            .background(colors.sage.copy(alpha = 0.22f)),
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.oliveGreen,
+                        shadowElevation = if (colors.isDarkCanvas) 2.dp else 4.dp,
+                        border = BorderStroke(1.5.dp, colors.honeyGold.copy(alpha = 0.88f)),
+                        modifier = Modifier
+                            .size(58.dp)
+                            .semantics { contentDescription = "Start guided breathing session" }
+                            .serenePressClickable(
+                                role = Role.Button,
+                                pressedScale = 0.94f,
+                                clipShape = CircleShape,
+                                onClick = {
+                                    haptics.onConfirm()
+                                    onLaunchBreathing()
+                                },
+                            )
+                            .testTag("rail_breathe_fab"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            colors.oliveGreen,
+                                            colors.deepPlum.copy(alpha = 0.72f),
+                                        ),
                                     ),
                                 ),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        OliveVineBrandEmblem(
-                            size = 46.dp,
-                            showMedallion = true,
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            OliveVineBrandEmblem(
+                                size = 46.dp,
+                                showMedallion = true,
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
@@ -1312,7 +1449,7 @@ private fun NavTabItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = SereneTheme.colors
-    val targetSelectedTint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen
+    val targetSelectedTint = if (colors.isDarkCanvas) colors.honeyGold else colors.deepPlum
     val tint by animateColorAsState(
         targetValue = if (selected) targetSelectedTint else colors.textSecondary,
         animationSpec = tween(220),
@@ -1320,31 +1457,27 @@ private fun NavTabItem(
     )
     val pillColor by animateColorAsState(
         targetValue = when {
-            selected && colors.isDarkCanvas -> colors.deepPlum.copy(alpha = 0.92f)
-            selected -> colors.softLilac.copy(alpha = 0.72f)
+            selected && colors.isDarkCanvas -> colors.deepPlum.copy(alpha = 0.88f)
+            selected -> colors.softLilac.copy(alpha = 0.82f)
             else -> Color.Transparent
         },
         animationSpec = tween(220),
         label = "nav_tab_pill_$testTag",
     )
-    val pillBorderColor by animateColorAsState(
-        targetValue = if (selected) {
-            colors.honeyGold.copy(alpha = if (colors.isDarkCanvas) 0.56f else 0.58f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(220),
-        label = "nav_tab_pill_border_$testTag",
-    )
     val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.06f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (selected) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "nav_tab_scale_$testTag",
     )
     val pillScaleX by animateFloatAsState(
-        targetValue = if (selected) 1f else 0.78f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (selected) 1f else 0.70f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "nav_tab_pill_scale_$testTag",
+    )
+    val pillAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(200),
+        label = "nav_tab_pill_alpha_$testTag",
     )
 
     Column(
@@ -1370,10 +1503,12 @@ private fun NavTabItem(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .graphicsLayer { scaleX = pillScaleX }
+                    .graphicsLayer {
+                        scaleX = pillScaleX
+                        alpha = pillAlpha
+                    }
                     .clip(RoundedCornerShape(50))
-                    .background(pillColor)
-                    .border(1.dp, pillBorderColor, RoundedCornerShape(50)),
+                    .background(pillColor),
             )
             Box(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

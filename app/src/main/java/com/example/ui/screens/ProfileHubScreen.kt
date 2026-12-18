@@ -1,8 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,12 +36,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +63,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,29 +72,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import com.example.R
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.notifications.DailyReminderScheduler
 import com.example.ui.SereneViewModel
+import com.example.ui.components.GranularHapticsSettingsSection
+import com.example.ui.components.MaterialYouSplitSwatch
 import com.example.ui.components.OliveVineBrandWordmark
-import com.example.ui.components.OliveVineCornerSprigCanvas
 import com.example.ui.components.OliveVineOrnamentalDivider
 import com.example.ui.components.OliveVineWatercolorWaveHeader
+import com.example.ui.components.RollingCounterText
+import com.example.ui.components.SerenePullToRefreshBox
 import com.example.ui.components.SereneStatusBarScrollScrim
+import com.example.ui.components.ThemePickerBottomSheet
 import com.example.ui.components.WarmInitialsAvatar
 import com.example.ui.components.serenePressClickable
 import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.SereneTheme
 import com.example.ui.utils.LocalSereneHaptics
+import com.example.ui.utils.SereneDateProvider
 import kotlin.math.roundToInt
 
 /**
@@ -92,21 +121,64 @@ fun ProfileHubScreen(
     viewModel: SereneViewModel,
     onOpenSocialWellbeing: () -> Unit,
     onOpenKeyMetrics: () -> Unit,
-    onOpenSoundscapes: () -> Unit,
     onOpenAppointments: () -> Unit,
     contentPadding: PaddingValues,
+    onSignOut: () -> Unit = {},
 ) {
     val colors = SereneTheme.colors
+    val context = LocalContext.current
     val haptics = LocalSereneHaptics.current
     val sessions by viewModel.breathingSessions.collectAsStateWithLifecycle()
     val allCheckIns by viewModel.allSocialCheckIns.collectAsStateWithLifecycle()
     val appointments by viewModel.activeAppointments.collectAsStateWithLifecycle()
-    val mixerState by viewModel.soundscapeMixer.collectAsStateWithLifecycle()
     val dailyReminderEnabled by viewModel.dailyReminderEnabled.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
+    val meditationTickIntensity by viewModel.meditationTickIntensity.collectAsStateWithLifecycle()
+    val buttonPressIntensity by viewModel.buttonPressIntensity.collectAsStateWithLifecycle()
     val displayName by viewModel.displayName.collectAsStateWithLifecycle()
+    val userEmail by viewModel.userEmail.collectAsStateWithLifecycle()
+    val userPhotoUrl by viewModel.userPhotoUrl.collectAsStateWithLifecycle()
+    val isGuestMode by viewModel.isGuestMode.collectAsStateWithLifecycle()
     val userInitials = remember(displayName) { viewModel.initialsFor(displayName) }
 
+    var reminderPermissionDenied by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            reminderPermissionDenied = false
+            viewModel.setDailyReminderEnabled(true)
+            DailyReminderScheduler.scheduleDailyReminder(context)
+        } else {
+            reminderPermissionDenied = true
+            viewModel.setDailyReminderEnabled(false)
+            DailyReminderScheduler.cancelDailyReminder(context)
+        }
+    }
+
+    val handleReminderToggle: (Boolean) -> Unit = { enabled ->
+        haptics.onToggle(isOn = enabled)
+        if (enabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !DailyReminderScheduler.hasNotificationPermission(context)
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                reminderPermissionDenied = false
+                viewModel.setDailyReminderEnabled(true)
+                DailyReminderScheduler.scheduleDailyReminder(context)
+            }
+        } else {
+            reminderPermissionDenied = false
+            viewModel.setDailyReminderEnabled(false)
+            DailyReminderScheduler.cancelDailyReminder(context)
+        }
+    }
+
     var showEditNameDialog by remember { mutableStateOf(false) }
+    var showThemeSheet by remember { mutableStateOf(false) }
+    var showSignOutDialog by remember { mutableStateOf(false) }
     var draftName by remember(displayName) { mutableStateOf(displayName) }
 
     val totalMinutes = sessions.sumOf { it.durationMinutes }.coerceAtLeast(25)
@@ -121,8 +193,11 @@ fun ProfileHubScreen(
 
     val scrollState = rememberScrollState()
     val isScrolled by remember { derivedStateOf { scrollState.canScrollBackward } }
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
 
-    Box(
+    SerenePullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = viewModel::refreshAppData,
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
@@ -187,6 +262,7 @@ fun ProfileHubScreen(
                             initials = userInitials,
                             colorIndex = 0,
                             size = 54.dp,
+                            photoUrl = userPhotoUrl,
                         )
                     }
                     Column(
@@ -205,7 +281,11 @@ fun ProfileHubScreen(
                             modifier = Modifier.semantics { heading() },
                         )
                         Text(
-                            text = "Mindful since 2026",
+                            text = when {
+                                isGuestMode -> stringResource(R.string.profile_guest_subtitle)
+                                !userEmail.isNullOrBlank() -> userEmail!!
+                                else -> "Mindful since ${SereneDateProvider.currentYear()}"
+                            },
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontFamily = PlusJakartaSansFontFamily,
                                 fontWeight = FontWeight.Normal,
@@ -218,32 +298,66 @@ fun ProfileHubScreen(
                     }
                 }
 
-                IconButton(
-                    onClick = {
-                        haptics.onSoftTap()
-                        draftName = displayName
-                        showEditNameDialog = true
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("profile_edit_name_button"),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.cardSurface,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.40f) else colors.warmBorder,
-                        ),
-                        modifier = Modifier.size(40.dp),
+                    IconButton(
+                        onClick = {
+                            haptics.onSoftTap()
+                            showThemeSheet = true
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("profile_quick_theme_button"),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Edit display name",
-                                tint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen,
-                                modifier = Modifier.size(20.dp),
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.cardSurface,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = colors.honeyGold.copy(alpha = if (colors.isDarkCanvas) 0.50f else 0.56f),
+                            ),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = "Choose appearance palette",
+                                    tint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            haptics.onSoftTap()
+                            draftName = displayName
+                            showEditNameDialog = true
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("profile_edit_name_button"),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.cardSurface,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (colors.isDarkCanvas) colors.honeyGold.copy(alpha = 0.40f) else colors.warmBorder,
+                            ),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = "Account and sign out",
+                                    tint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -290,14 +404,6 @@ fun ProfileHubScreen(
                                 ),
                             ),
                     ) {
-                        OliveVineCornerSprigCanvas(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(68.dp),
-                            leafColor = colors.sage.copy(alpha = 0.24f),
-                            stemColor = colors.honeyGold.copy(alpha = 0.30f),
-                            accentColor = colors.honeyGold.copy(alpha = 0.50f),
-                        )
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -329,8 +435,8 @@ fun ProfileHubScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row {
-                                    Text(
-                                        text = socialScore.toString(),
+                                    RollingCounterText(
+                                        count = socialScore,
                                         style = MaterialTheme.typography.displayMedium.copy(
                                             fontFamily = PlusJakartaSansFontFamily,
                                             fontSize = 30.sp,
@@ -339,8 +445,6 @@ fun ProfileHubScreen(
                                             fontFeatureSettings = "tnum",
                                         ),
                                         color = colors.cream,
-                                        maxLines = 1,
-                                        softWrap = false,
                                         modifier = Modifier.alignByBaseline(),
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -373,17 +477,29 @@ fun ProfileHubScreen(
                             ) {
                                 repeat(5) { idx ->
                                     val isPeakDot = idx == filledDots - 1
+                                    val dotColor by animateColorAsState(
+                                        targetValue = when {
+                                            isPeakDot -> colors.honeyGold
+                                            idx < filledDots -> colors.sage
+                                            else -> colors.warmSandMuted.copy(alpha = 0.28f)
+                                        },
+                                        animationSpec = tween(240),
+                                        label = "profile_social_dot_color_$idx",
+                                    )
+                                    val dotScale by animateFloatAsState(
+                                        targetValue = if (isPeakDot) 1.2f else if (idx < filledDots) 1f else 0.85f,
+                                        animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium),
+                                        label = "profile_social_dot_scale_$idx",
+                                    )
                                     Box(
                                         modifier = Modifier
-                                            .size(if (isPeakDot) 9.dp else 8.dp)
+                                            .size(8.dp)
+                                            .graphicsLayer {
+                                                scaleX = dotScale
+                                                scaleY = dotScale
+                                            }
                                             .clip(CircleShape)
-                                            .background(
-                                                when {
-                                                    isPeakDot -> colors.honeyGold
-                                                    idx < filledDots -> colors.sage
-                                                    else -> colors.warmSandMuted.copy(alpha = 0.28f)
-                                                },
-                                            )
+                                            .background(dotColor)
                                             .then(
                                                 if (isPeakDot) {
                                                     Modifier.border(1.dp, colors.cream.copy(alpha = 0.60f), CircleShape)
@@ -432,14 +548,6 @@ fun ProfileHubScreen(
                                 ),
                             ),
                     ) {
-                        OliveVineCornerSprigCanvas(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(64.dp),
-                            leafColor = colors.sage.copy(alpha = if (colors.isDarkCanvas) 0.16f else 0.20f),
-                            stemColor = colors.oliveGreen.copy(alpha = if (colors.isDarkCanvas) 0.20f else 0.16f),
-                            accentColor = colors.honeyGold.copy(alpha = 0.36f),
-                        )
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -471,8 +579,8 @@ fun ProfileHubScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row {
-                                    Text(
-                                        text = totalMinutes.toString(),
+                                    RollingCounterText(
+                                        count = totalMinutes,
                                         style = MaterialTheme.typography.displayMedium.copy(
                                             fontFamily = PlusJakartaSansFontFamily,
                                             fontSize = 30.sp,
@@ -481,8 +589,6 @@ fun ProfileHubScreen(
                                             fontFeatureSettings = "tnum",
                                         ),
                                         color = colors.textPrimary,
-                                        maxLines = 1,
-                                        softWrap = false,
                                         modifier = Modifier.alignByBaseline(),
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -571,83 +677,7 @@ fun ProfileHubScreen(
                             ),
                         ),
                 ) {
-                    // Row 1: Default Soundscape
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 68.dp)
-                            .semantics(mergeDescendants = true) {}
-                            .serenePressClickable(
-                                role = Role.Button,
-                                pressedScale = 0.985f,
-                                clipShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                                onClick = {
-                                    haptics.onSoftTap()
-                                    onOpenSoundscapes()
-                                },
-                            )
-                            .padding(horizontal = 20.dp, vertical = 16.dp)
-                            .testTag("profile_row_default_soundscape"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(colors.softLilac.copy(alpha = if (colors.isDarkCanvas) 0.20f else 0.46f))
-                                .border(
-                                    width = 1.dp,
-                                    color = colors.lavender.copy(alpha = if (colors.isDarkCanvas) 0.36f else 0.56f),
-                                    shape = CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.MusicNote,
-                                contentDescription = null,
-                                tint = if (colors.isDarkCanvas) colors.lavender else colors.deepPlum,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "Default Soundscape",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = mixerState.activeSceneTitle,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = FontWeight.Normal,
-                                ),
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "Choose default soundscape",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = colors.divider.copy(alpha = if (colors.isDarkCanvas) 0.85f else 0.72f),
-                        modifier = Modifier.padding(start = 78.dp, end = 20.dp),
-                    )
-
-                    // Row 2: Daily Mindful Reminder
+                    // Row 1: Daily Mindful Reminder
                     val reminderIconBg by animateColorAsState(
                         targetValue = if (dailyReminderEnabled) {
                             colors.aquaSage.copy(alpha = if (colors.isDarkCanvas) 0.20f else 0.44f)
@@ -684,6 +714,17 @@ fun ProfileHubScreen(
                         animationSpec = tween(220),
                         label = "reminder_status_color",
                     )
+                    val bellRotation = remember { Animatable(0f) }
+                    var lastReminderState by remember { mutableStateOf(dailyReminderEnabled) }
+                    LaunchedEffect(dailyReminderEnabled) {
+                        if (dailyReminderEnabled && !lastReminderState) {
+                            bellRotation.animateTo(-16f, tween(80))
+                            bellRotation.animateTo(14f, tween(90))
+                            bellRotation.animateTo(-8f, tween(80))
+                            bellRotation.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium))
+                        }
+                        lastReminderState = dailyReminderEnabled
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -691,11 +732,9 @@ fun ProfileHubScreen(
                             .serenePressClickable(
                                 role = Role.Switch,
                                 pressedScale = 0.985f,
-                                clipShape = RoundedCornerShape(4.dp),
+                                clipShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                                 onClick = {
-                                    val next = !dailyReminderEnabled
-                                    haptics.onToggle(isOn = next)
-                                    viewModel.setDailyReminderEnabled(next)
+                                    handleReminderToggle(!dailyReminderEnabled)
                                 },
                             )
                             .padding(horizontal = 20.dp, vertical = 16.dp)
@@ -719,7 +758,9 @@ fun ProfileHubScreen(
                                 imageVector = Icons.Outlined.NotificationsNone,
                                 contentDescription = null,
                                 tint = reminderIconTint,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { rotationZ = bellRotation.value },
                             )
                         }
                         Column(
@@ -735,22 +776,33 @@ fun ProfileHubScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = if (dailyReminderEnabled) "Daily at 8:00 AM" else "Paused",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = if (dailyReminderEnabled) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = reminderStatusColor,
-                                maxLines = 1,
-                            )
+                            AnimatedContent(
+                                targetState = dailyReminderEnabled to reminderPermissionDenied,
+                                transitionSpec = {
+                                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                                },
+                                label = "reminder_status_text",
+                            ) { (enabled, denied) ->
+                                Text(
+                                    text = when {
+                                        enabled -> "Daily at 8:00 AM"
+                                        denied -> "Allow notifications to enable"
+                                        else -> "Off"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = reminderStatusColor,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                         Switch(
                             checked = dailyReminderEnabled,
                             onCheckedChange = { enabled ->
-                                haptics.onToggle(isOn = enabled)
-                                viewModel.setDailyReminderEnabled(enabled)
+                                handleReminderToggle(enabled)
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = if (colors.isDarkCanvas) colors.nocturnalPlum else colors.boneWhite,
@@ -778,7 +830,7 @@ fun ProfileHubScreen(
                             .serenePressClickable(
                                 role = Role.Button,
                                 pressedScale = 0.985f,
-                                clipShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                                clipShape = RoundedCornerShape(4.dp),
                                 onClick = {
                                     haptics.onSoftTap()
                                     onOpenAppointments()
@@ -865,6 +917,176 @@ fun ProfileHubScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = colors.divider.copy(alpha = if (colors.isDarkCanvas) 0.85f else 0.72f),
+                        modifier = Modifier.padding(start = 78.dp, end = 20.dp),
+                    )
+
+                    // Row 4: Appearance & Palette Studio
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 68.dp)
+                            .semantics(mergeDescendants = true) {}
+                            .serenePressClickable(
+                                role = Role.Button,
+                                pressedScale = 0.985f,
+                                clipShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                                onClick = {
+                                    haptics.onSoftTap()
+                                    showThemeSheet = true
+                                },
+                            )
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .testTag("profile_row_appearance"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        MaterialYouSplitSwatch(
+                            primary = if (themeMode.isDynamic) colors.oliveGreen else themeMode.swatchPrimary,
+                            secondary = if (themeMode.isDynamic) colors.sage else themeMode.swatchSecondary,
+                            tertiary = if (themeMode.isDynamic) colors.honeyGold else themeMode.swatchTertiary,
+                            canvas = if (themeMode.isDynamic) colors.canvas else themeMode.swatchCanvas,
+                            isSelected = false,
+                            size = 42.dp,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Appearance & Palette",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            AnimatedContent(
+                                targetState = themeMode.label,
+                                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
+                                label = "profile_theme_label",
+                            ) { activeThemeLabel ->
+                                Text(
+                                    text = activeThemeLabel,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.Normal,
+                                    ),
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Choose appearance palette",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+
+            // 4. Granular Haptic Feedback Intensity Settings Section
+            GranularHapticsSettingsSection(
+                hapticsEnabled = hapticsEnabled,
+                meditationTickIntensity = meditationTickIntensity,
+                buttonPressIntensity = buttonPressIntensity,
+                onToggleHaptics = { next ->
+                    viewModel.toggleHaptics()
+                    haptics.onToggle(isOn = next, force = next)
+                },
+                onMeditationIntensityChange = { level ->
+                    viewModel.setMeditationTickIntensity(level)
+                },
+                onButtonIntensityChange = { level ->
+                    viewModel.setButtonPressIntensity(level)
+                },
+                onApplyPreset = { med, btn ->
+                    viewModel.applyHapticIntensityPreset(med, btn)
+                },
+            )
+
+            // 5. Account Sign Out Card
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = colors.cardSurface,
+                border = BorderStroke(0.75.dp, colors.warmBorder),
+                shadowElevation = 0.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .semantics(mergeDescendants = true) {}
+                        .serenePressClickable(
+                            role = Role.Button,
+                            pressedScale = 0.985f,
+                            clipShape = RoundedCornerShape(24.dp),
+                            onClick = {
+                                haptics.onSoftTap()
+                                showSignOutDialog = true
+                            },
+                        )
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                        .testTag("profile_sign_out_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(colors.coralContainer.copy(alpha = if (colors.isDarkCanvas) 0.45f else 0.65f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = null,
+                            tint = if (colors.isDarkCanvas) colors.cream else colors.deepPlum,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isGuestMode) R.string.profile_guest_exit else R.string.profile_sign_out,
+                            ),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = if (colors.isDarkCanvas) colors.cream else colors.deepPlum,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = when {
+                                isGuestMode -> stringResource(R.string.profile_guest_exit_subtitle)
+                                !userEmail.isNullOrBlank() -> userEmail!!
+                                else -> stringResource(R.string.profile_sign_out_subtitle)
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Normal,
+                            ),
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.profile_sign_out),
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
 
@@ -899,101 +1121,333 @@ fun ProfileHubScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        if (showEditNameDialog) {
-            val activeAccent = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen
+        if (showThemeSheet) {
+            ThemePickerBottomSheet(
+                themeMode = themeMode,
+                onSelectTheme = { mode -> viewModel.selectThemeMode(mode) },
+                onToggleDynamic = { enabled -> viewModel.setDynamicColorEnabled(enabled) },
+                onDismiss = { showThemeSheet = false },
+            )
+        }
+
+        if (showSignOutDialog) {
             AlertDialog(
-                onDismissRequest = { showEditNameDialog = false },
+                onDismissRequest = { showSignOutDialog = false },
                 containerColor = colors.cardSurface,
                 titleContentColor = colors.textPrimary,
                 textContentColor = colors.textSecondary,
                 tonalElevation = 0.dp,
                 shape = RoundedCornerShape(28.dp),
                 title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Edit Display Name",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = FrauncesFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = colors.textPrimary,
-                        )
-                        OliveVineOrnamentalDivider()
-                    }
-                },
-                text = {
-                    OutlinedTextField(
-                        value = draftName,
-                        onValueChange = { draftName = it.take(28) },
-                        label = {
-                            Text(
-                                text = "Your name",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlusJakartaSansFontFamily),
-                            )
-                        },
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = PlusJakartaSansFontFamily,
-                            fontWeight = FontWeight.Normal,
+                    Text(
+                        text = stringResource(
+                            if (isGuestMode) R.string.profile_guest_exit_dialog_title else R.string.profile_sign_out_dialog_title,
                         ),
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                            focusedContainerColor = colors.canvas,
-                            unfocusedContainerColor = colors.canvas.copy(alpha = 0.72f),
-                            focusedBorderColor = activeAccent,
-                            unfocusedBorderColor = colors.warmBorder,
-                            cursorColor = activeAccent,
-                            focusedLabelColor = activeAccent,
-                            unfocusedLabelColor = colors.textSecondary,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = FrauncesFontFamily,
+                            fontWeight = FontWeight.SemiBold,
                         ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_name_input"),
+                        color = colors.textPrimary,
                     )
                 },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            haptics.onSoftTap()
-                            showEditNameDialog = false
-                        },
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            text = "Cancel",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.textSecondary,
-                        )
-                    }
+                text = {
+                    Text(
+                        text = stringResource(
+                            if (isGuestMode) R.string.profile_guest_exit_dialog_body else R.string.profile_sign_out_dialog_body,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = PlusJakartaSansFontFamily,
+                            lineHeight = 21.sp,
+                        ),
+                        color = colors.textSecondary,
+                    )
                 },
                 confirmButton = {
                     Button(
                         onClick = {
                             haptics.onConfirm()
-                            viewModel.updateDisplayName(draftName)
-                            showEditNameDialog = false
+                            showSignOutDialog = false
+                            onSignOut()
                         },
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.oliveGreen,
+                            containerColor = colors.deepPlum,
                             contentColor = colors.boneWhite,
                         ),
-                        border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.72f)),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("profile_name_save_button"),
+                        modifier = Modifier.testTag("profile_sign_out_confirm_button"),
                     ) {
                         Text(
-                            text = "Save",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            text = stringResource(
+                                if (isGuestMode) R.string.profile_guest_exit else R.string.profile_sign_out_confirm,
+                            ),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            haptics.onSoftTap()
+                            showSignOutDialog = false
+                        },
+                        modifier = Modifier.testTag("profile_sign_out_cancel_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_cancel),
+                            color = colors.textSecondary,
                         )
                     }
                 },
             )
+        }
+
+        if (showEditNameDialog) {
+            Dialog(
+                onDismissRequest = { showEditNameDialog = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 420.dp)
+                        .padding(horizontal = 24.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = colors.cardSurface,
+                    border = BorderStroke(1.dp, colors.warmBorder),
+                    shadowElevation = 6.dp,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        // 1. Google Account Identity Header
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.softSurface.copy(alpha = if (colors.isDarkCanvas) 0.40f else 0.56f))
+                                    .border(
+                                        width = 1.dp,
+                                        color = colors.honeyGold.copy(alpha = 0.65f),
+                                        shape = CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                WarmInitialsAvatar(
+                                    initials = userInitials,
+                                    colorIndex = 0,
+                                    size = 50.dp,
+                                    photoUrl = userPhotoUrl,
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = displayName,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (isGuestMode) {
+                                        stringResource(R.string.profile_guest_subtitle)
+                                    } else {
+                                        userEmail ?: "Signed in with Google"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                    ),
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    haptics.onSoftTap()
+                                    showEditNameDialog = false
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("profile_dialog_close_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.action_close),
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+
+                        // 2. Synced Google Account or Guest Mode Info Container
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.softSurface.copy(alpha = if (colors.isDarkCanvas) 0.36f else 0.48f),
+                            border = BorderStroke(0.75.dp, colors.warmBorder),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (isGuestMode) {
+                                    Text(
+                                        text = "Guest Session",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = colors.textPrimary,
+                                    )
+                                    Text(
+                                        text = "Your entries stay safely on this device. Exit Guest Mode anytime to sign in with your Google account and sync your profile.",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            lineHeight = 19.sp,
+                                        ),
+                                        color = colors.textSecondary,
+                                    )
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.boneWhite),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Image(
+                                                painter = painterResource(id = R.drawable.ic_google_g_logo),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = "Connected with Google Account",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = colors.textPrimary,
+                                        )
+                                    }
+
+                                    HorizontalDivider(
+                                        thickness = 0.75.dp,
+                                        color = colors.divider.copy(alpha = 0.85f),
+                                    )
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "Name",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                            ),
+                                            color = colors.textSubtle,
+                                        )
+                                        Text(
+                                            text = displayName,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "Email",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                            ),
+                                            color = colors.textSubtle,
+                                        )
+                                        Text(
+                                            text = userEmail ?: "Connected via Google",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFamily = PlusJakartaSansFontFamily,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3. Direct Sign Out / Exit Guest Mode Action Button
+                        Button(
+                            onClick = {
+                                haptics.onSoftTap()
+                                showEditNameDialog = false
+                                showSignOutDialog = true
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.deepPlum,
+                                contentColor = colors.boneWhite,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
+                            elevation = ButtonDefaults.buttonElevation(
+                                defaultElevation = 0.dp,
+                                pressedElevation = 0.dp,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("profile_dialog_sign_out_button"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (isGuestMode) R.string.profile_guest_exit else R.string.profile_sign_out,
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

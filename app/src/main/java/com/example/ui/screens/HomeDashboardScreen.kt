@@ -29,11 +29,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -52,6 +51,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,33 +64,32 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ui.SereneViewModel
-import com.example.ui.components.BotanicalFoliageBackdropCanvas
 import com.example.ui.components.MindfulnessStreakCard
 import com.example.ui.components.OliveVineBrandEmblem
 import com.example.ui.components.OliveVineBrandWordmark
-import com.example.ui.components.OliveVineCornerSprigCanvas
 import com.example.ui.components.OliveVineOrnamentalDivider
 import com.example.ui.components.OliveVineWatercolorWaveHeader
+import com.example.ui.components.RollingCounterText
 import com.example.ui.components.SereneStatusBarScrollScrim
 import com.example.ui.components.WarmInitialsAvatar
+import com.example.ui.components.SerenePullToRefreshBox
 import com.example.ui.components.serenePressClickable
 import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.SereneTheme
 import com.example.ui.utils.LocalSereneHaptics
+import com.example.ui.utils.SereneDateProvider
 
 @Composable
 fun HomeDashboardScreen(
     viewModel: SereneViewModel,
     onStartBreathing: () -> Unit,
-    onOpenSoundscapeMixer: () -> Unit,
     onOpenMetrics: () -> Unit,
     onOpenSocialWellbeing: () -> Unit,
     onOpenGratitude: () -> Unit,
     onOpenLogGratitude: () -> Unit,
     onOpenQuoteDetails: () -> Unit,
     onOpenAppointments: () -> Unit,
-    onStartVideoCall: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val colors = SereneTheme.colors
@@ -101,8 +100,9 @@ fun HomeDashboardScreen(
     val appointments by viewModel.activeAppointments.collectAsStateWithLifecycle()
     val quotes by viewModel.reflectionQuotes.collectAsStateWithLifecycle()
     val streakState by viewModel.mindfulnessStreak.collectAsStateWithLifecycle()
-    val mixerState by viewModel.soundscapeMixer.collectAsStateWithLifecycle()
     val displayName by viewModel.displayName.collectAsStateWithLifecycle()
+    val userPhotoUrl by viewModel.userPhotoUrl.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val userInitials = remember(displayName) { viewModel.initialsFor(displayName) }
 
     val totalMindfulMinutes = sessions.sumOf { it.durationMinutes }.coerceAtLeast(25)
@@ -114,7 +114,9 @@ fun HomeDashboardScreen(
     val listState = rememberLazyListState()
     val isScrolled by remember { derivedStateOf { listState.canScrollBackward } }
 
-    Box(
+    SerenePullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = viewModel::refreshAppData,
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas),
@@ -142,8 +144,8 @@ fun HomeDashboardScreen(
     ) {
         // Official Olive & Vine Brand Masthead & Editorial Greeting Header
         item {
-            val greetingPrefix = remember {
-                when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            val greetingPrefix = remember(isRefreshing) {
+                when (Calendar.getInstance(SereneDateProvider.APP_TIME_ZONE).get(Calendar.HOUR_OF_DAY)) {
                     in 5..11 -> "Good morning"
                     in 12..16 -> "Good afternoon"
                     else -> "Good evening"
@@ -198,7 +200,12 @@ fun HomeDashboardScreen(
                             .testTag("home_profile_avatar"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            WarmInitialsAvatar(initials = userInitials, colorIndex = 0, size = 44.dp)
+                            WarmInitialsAvatar(
+                                initials = userInitials,
+                                colorIndex = 0,
+                                size = 44.dp,
+                                photoUrl = userPhotoUrl,
+                            )
                         }
                     }
                     Column(
@@ -260,22 +267,20 @@ fun HomeDashboardScreen(
 
         // Hero Guided Breathing & AI Soundscape Launcher Card
         item {
-            val heroStart = colors.oliveGreen
-            val heroEnd = colors.nocturnalPlum
-            val heroMid = colors.deepPlum
-            val heroHalo = colors.sage
-            val heroAccentHalo = colors.lavender
+            val heroDeep = if (colors.isDarkCanvas) colors.oliveGreen else colors.sageDeep
+            val heroMid = colors.oliveGreen
+            val heroMist = colors.aquaSage
             val heroGold = colors.honeyGold
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = heroStart,
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.50f)),
+                shape = RoundedCornerShape(28.dp),
+                color = heroDeep,
+                shadowElevation = if (colors.isDarkCanvas) 0.dp else 3.dp,
+                border = BorderStroke(0.75.dp, heroGold.copy(alpha = 0.36f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .serenePressClickable(
                         pressedScale = 0.98f,
-                        clipShape = RoundedCornerShape(24.dp),
+                        clipShape = RoundedCornerShape(28.dp),
                         onClick = {
                             haptics.onConfirm()
                             onStartBreathing()
@@ -288,44 +293,83 @@ fun HomeDashboardScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                listOf(
-                                    heroStart,
-                                    if (colors.isDarkCanvas) heroMid else colors.oliveGreen.copy(alpha = 0.90f),
-                                    heroMid.copy(alpha = 0.88f),
-                                    heroEnd,
+                                colors = listOf(
+                                    heroDeep,
+                                    heroMid,
+                                    heroDeep,
                                 ),
+                                start = Offset(0f, 0f),
+                                end = Offset(1100f, 760f),
                             ),
                         )
                         .drawBehind {
+                            val w = size.width
+                            val h = size.height
+
+                            // Warm sunlit Honey Gold radial glow behind the top-right emblem
+                            val sunCenter = Offset(w * 0.88f, h * 0.16f)
                             drawCircle(
-                                color = heroHalo.copy(alpha = 0.18f),
-                                radius = size.minDimension * 0.72f,
-                                center = Offset(size.width * 0.92f, size.height * 0.18f),
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        heroGold.copy(alpha = 0.28f),
+                                        heroGold.copy(alpha = 0.08f),
+                                        Color.Transparent,
+                                    ),
+                                    center = sunCenter,
+                                    radius = w * 0.56f,
+                                ),
+                                radius = w * 0.56f,
+                                center = sunCenter,
+                            )
+
+                            // Soft Aqua Sage atmospheric mist along the lower-right horizon
+                            val mistCenter = Offset(w * 0.82f, h * 1.02f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        heroMist.copy(alpha = 0.24f),
+                                        heroMist.copy(alpha = 0.06f),
+                                        Color.Transparent,
+                                    ),
+                                    center = mistCenter,
+                                    radius = w * 0.62f,
+                                ),
+                                radius = w * 0.62f,
+                                center = mistCenter,
+                            )
+
+                            // Delicate concentric golden breath-ripple hairline rings
+                            val strokeW = 1.dp.toPx()
+                            drawCircle(
+                                color = heroGold.copy(alpha = 0.20f),
+                                radius = h * 0.36f,
+                                center = sunCenter,
+                                style = Stroke(width = strokeW),
                             )
                             drawCircle(
-                                color = heroAccentHalo.copy(alpha = 0.18f),
-                                radius = size.minDimension * 0.50f,
-                                center = Offset(size.width * 0.85f, size.height * 0.95f),
+                                color = heroGold.copy(alpha = 0.12f),
+                                radius = h * 0.62f,
+                                center = sunCenter,
+                                style = Stroke(width = strokeW),
                             )
+                            drawCircle(
+                                color = colors.cream.copy(alpha = 0.07f),
+                                radius = h * 0.90f,
+                                center = sunCenter,
+                                style = Stroke(width = strokeW),
+                            )
+
+                            // Crisp bottom sunlit hairline accent
                             drawLine(
                                 brush = Brush.horizontalGradient(
-                                    listOf(Color.Transparent, heroGold.copy(alpha = 0.45f), Color.Transparent),
+                                    listOf(Color.Transparent, heroGold.copy(alpha = 0.42f), Color.Transparent),
                                 ),
-                                start = Offset(size.width * 0.08f, size.height * 0.98f),
-                                end = Offset(size.width * 0.92f, size.height * 0.98f),
+                                start = Offset(w * 0.10f, h * 0.985f),
+                                end = Offset(w * 0.90f, h * 0.985f),
                                 strokeWidth = 1.dp.toPx(),
                             )
                         },
                 ) {
-                    OliveVineCornerSprigCanvas(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 2.dp, end = 2.dp)
-                            .size(124.dp),
-                        leafColor = colors.sage,
-                        stemColor = colors.cream,
-                        accentColor = colors.honeyGold,
-                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -343,8 +387,8 @@ fun HomeDashboardScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = colors.cream.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.42f)),
+                                    color = colors.boneWhite.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, heroGold.copy(alpha = 0.44f)),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -352,15 +396,15 @@ fun HomeDashboardScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.MusicNote,
+                                            imageVector = Icons.Outlined.Spa,
                                             contentDescription = null,
-                                            tint = colors.honeyGold,
+                                            tint = heroGold,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Text(
-                                            text = "Guided Breathing • Ambient Sound",
+                                            text = "Guided Breathing • Session Audio",
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = colors.warmSandText,
+                                            color = colors.cream,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -377,16 +421,19 @@ fun HomeDashboardScreen(
 
                         Text(
                             text = stringResource(R.string.home_soundscape_card_title),
-                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.warmSandText,
+                            style = MaterialTheme.typography.headlineLarge.copy(
+                                fontFamily = FrauncesFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = colors.boneWhite,
                         )
                         Text(
                             text = stringResource(R.string.home_soundscape_card_desc),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = colors.warmSandText.copy(alpha = 0.88f),
+                            color = colors.cream.copy(alpha = 0.88f),
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Button(
                             onClick = {
@@ -396,9 +443,9 @@ fun HomeDashboardScreen(
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.boneWhite,
-                                contentColor = colors.oliveGreen,
+                                contentColor = heroDeep,
                             ),
-                            border = BorderStroke(1.25.dp, colors.honeyGold.copy(alpha = 0.68f)),
+                            border = BorderStroke(1.25.dp, heroGold.copy(alpha = 0.72f)),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                             modifier = Modifier
@@ -430,34 +477,32 @@ fun HomeDashboardScreen(
         item {
             MindfulnessStreakCard(
                 streakState = streakState,
-                onStartBreathing = onStartBreathing,
-                onOpenLogGratitude = onOpenLogGratitude,
-                onToggleMindfulPause = { viewModel.toggleTodayMindfulPause() },
+                onDailyCheckIn = { viewModel.toggleTodayMindfulPause() },
             )
         }
 
-        // Ambient Soundscapes Player & Volume Mixer Card
+        // Quick Wellness Metrics Row (Unified Material 3 Sibling Bento Tiles)
         item {
-            HomeAmbientSoundscapeCard(
-                mixer = mixerState,
-                onTogglePlay = { viewModel.toggleAmbientPlayback() },
-                onOpenMixer = onOpenSoundscapeMixer,
-            )
-        }
+            val socialStatus = when {
+                socialScore >= 75 -> "Connected"
+                socialScore >= 55 -> "Balanced"
+                else -> "Recharging"
+            }
+            val filledSocialSegments = ((socialScore + 10) / 20).coerceIn(1, 5)
+            val filledMindfulSegments = ((totalMindfulMinutes + 6) / 12).coerceIn(1, 5)
 
-        // Quick Wellness Metrics Row (Mindful Minutes + Social Wellbeing Espresso Card)
-        item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Tile 1: Mindful Minutes
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = colors.cardSurface,
-                    border = BorderStroke(1.dp, colors.warmBorder),
-                    shadowElevation = 0.dp,
+                    border = BorderStroke(0.75.dp, colors.warmBorder),
+                    shadowElevation = if (colors.isDarkCanvas) 0.dp else 1.dp,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -465,7 +510,7 @@ fun HomeDashboardScreen(
                         .serenePressClickable(
                             role = Role.Button,
                             pressedScale = 0.97f,
-                            clipShape = RoundedCornerShape(24.dp),
+                            clipShape = RoundedCornerShape(28.dp),
                             onClick = {
                                 haptics.onSoftTap()
                                 onOpenMetrics()
@@ -476,17 +521,6 @@ fun HomeDashboardScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .background(
-                                if (colors.isDarkCanvas) {
-                                    Brush.verticalGradient(
-                                        listOf(colors.sageContainer.copy(alpha = 0.30f), colors.cardSurface),
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(colors.aquaSage.copy(alpha = 0.24f), colors.cardSurface),
-                                    )
-                                },
-                            )
                             .padding(20.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -495,65 +529,107 @@ fun HomeDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (colors.isDarkCanvas) {
-                                    colors.sageContainer.copy(alpha = 0.85f)
-                                } else {
-                                    colors.aquaSage.copy(alpha = 0.58f)
-                                },
-                                border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.55f)),
-                                modifier = Modifier.size(40.dp),
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (colors.isDarkCanvas) {
+                                            colors.sageContainer
+                                        } else {
+                                            colors.aquaSage.copy(alpha = 0.48f)
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Spa,
-                                        contentDescription = null,
-                                        tint = if (colors.isDarkCanvas) colors.honeyGold else colors.sageDeep,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Spa,
+                                    contentDescription = null,
+                                    tint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen,
+                                    modifier = Modifier.size(19.dp),
+                                )
                             }
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = if (colors.isDarkCanvas) colors.honeyGold else colors.mocha,
+                                tint = colors.textSecondary,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "$totalMindfulMinutes min",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = PlusJakartaSansFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = stringResource(R.string.home_mindful_minutes),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    RollingCounterText(
+                                        count = totalMindfulMinutes,
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = colors.textPrimary,
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "min",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.textSecondary,
+                                        modifier = Modifier.padding(bottom = 4.dp),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.home_mindful_minutes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    repeat(5) { idx ->
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(
+                                                    if (idx < filledMindfulSegments) {
+                                                        if (colors.isDarkCanvas) colors.sage else colors.oliveGreen
+                                                    } else {
+                                                        colors.warmBorder.copy(alpha = 0.65f)
+                                                    },
+                                                ),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${sessions.size} sessions",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (colors.isDarkCanvas) colors.aquaSage else colors.oliveGreen,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
 
-                val socialGlow = colors.sage
+                // Tile 2: Social Wellbeing (Clean Tonal Sibling Card)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = colors.nocturnalPlum,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = colors.honeyGold.copy(alpha = if (colors.isDarkCanvas) 0.54f else 0.40f),
-                    ),
+                    shape = RoundedCornerShape(28.dp),
+                    color = colors.cardSurface,
+                    shadowElevation = if (colors.isDarkCanvas) 0.dp else 1.dp,
+                    border = BorderStroke(0.75.dp, colors.warmBorder),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -561,7 +637,7 @@ fun HomeDashboardScreen(
                         .serenePressClickable(
                             role = Role.Button,
                             pressedScale = 0.97f,
-                            clipShape = RoundedCornerShape(24.dp),
+                            clipShape = RoundedCornerShape(28.dp),
                             onClick = {
                                 haptics.onSoftTap()
                                 onOpenSocialWellbeing()
@@ -569,98 +645,106 @@ fun HomeDashboardScreen(
                         )
                         .testTag("home_social_score_card"),
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(colors.nocturnalPlum, colors.deepPlum.copy(alpha = 0.88f)),
-                                ),
-                            )
-                            .drawBehind {
-                                drawCircle(
-                                    color = socialGlow.copy(alpha = 0.16f),
-                                    radius = size.minDimension * 0.65f,
-                                    center = Offset(size.width * 0.92f, size.height * 0.15f),
-                                )
-                            },
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        OliveVineCornerSprigCanvas(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(64.dp),
-                            leafColor = colors.sage.copy(alpha = 0.22f),
-                            stemColor = colors.honeyGold.copy(alpha = 0.28f),
-                            accentColor = colors.honeyGold.copy(alpha = 0.45f),
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (colors.isDarkCanvas) {
+                                            colors.deepPlum.copy(alpha = 0.50f)
+                                        } else {
+                                            colors.softLilac.copy(alpha = 0.56f)
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.honeyGold),
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.sage),
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.aquaSage),
-                                    )
-                                }
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    imageVector = Icons.Outlined.Groups,
                                     contentDescription = null,
-                                    tint = colors.honeyGold,
+                                    tint = if (colors.isDarkCanvas) colors.lavender else colors.deepPlum,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row {
-                                    Text(
-                                        text = socialScore.toString(),
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    RollingCounterText(
+                                        count = socialScore,
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontFamily = PlusJakartaSansFontFamily,
                                             fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = colors.textPrimary,
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "/100",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = PlusJakartaSansFontFamily,
                                             fontFeatureSettings = "tnum",
                                         ),
-                                        color = colors.warmSandText,
-                                        modifier = Modifier.alignByBaseline(),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "pts",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.warmSandMuted,
-                                        modifier = Modifier.alignByBaseline(),
+                                        color = colors.textSecondary,
+                                        modifier = Modifier.padding(bottom = 4.dp),
                                     )
                                 }
                                 Text(
                                     text = stringResource(R.string.home_social_score),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = colors.warmSandMuted,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    repeat(5) { idx ->
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(
+                                                    if (idx < filledSocialSegments) {
+                                                        if (colors.isDarkCanvas) colors.lavender else colors.deepPlum
+                                                    } else {
+                                                        colors.warmBorder.copy(alpha = 0.65f)
+                                                    },
+                                                ),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = socialStatus,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = PlusJakartaSansFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = if (colors.isDarkCanvas) colors.lavender else colors.deepPlum,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -669,13 +753,6 @@ fun HomeDashboardScreen(
                     }
                 }
             }
-        }
-
-        // Signature Olive & Vine Ornamental Leaf Section Divider
-        item {
-            OliveVineOrnamentalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
         }
 
         // Today's Gratitude Spotlight Card
@@ -730,14 +807,15 @@ fun HomeDashboardScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = colors.cardSurface,
-                border = BorderStroke(1.dp, colors.warmBorder),
+                border = BorderStroke(0.75.dp, colors.warmBorder),
+                shadowElevation = if (colors.isDarkCanvas) 0.dp else 1.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .serenePressClickable(
                         pressedScale = 0.98f,
-                        clipShape = RoundedCornerShape(24.dp),
+                        clipShape = RoundedCornerShape(28.dp),
                         onClick = {
                             haptics.onSoftTap()
                             onOpenGratitude()
@@ -748,17 +826,6 @@ fun HomeDashboardScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                if (colors.isDarkCanvas) {
-                                    Brush.horizontalGradient(
-                                        listOf(colors.deepPlum.copy(alpha = 0.24f), colors.cardSurface),
-                                    )
-                                } else {
-                                    Brush.horizontalGradient(
-                                        listOf(colors.softLilac.copy(alpha = 0.22f), colors.cardSurface),
-                                    )
-                                },
-                            )
                             .padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -771,11 +838,11 @@ fun HomeDashboardScreen(
                             Box(
                                 modifier = Modifier
                                     .width(3.dp)
-                                    .height(46.dp)
+                                    .height(44.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(
                                         Brush.verticalGradient(
-                                            listOf(colors.sage, colors.honeyGold),
+                                            listOf(colors.oliveGreen, colors.deepPlum),
                                         ),
                                     ),
                             )
@@ -784,7 +851,7 @@ fun HomeDashboardScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    text = latestGratitude?.fullDateLabel ?: "Tuesday, Jun 21, 2026",
+                                    text = latestGratitude?.fullDateLabel ?: SereneDateProvider.todayFullDateLabel(),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = PlusJakartaSansFontFamily,
                                         fontFeatureSettings = "tnum",
@@ -805,7 +872,6 @@ fun HomeDashboardScreen(
                         Surface(
                             shape = CircleShape,
                             color = colors.oliveGreen,
-                            border = BorderStroke(1.25.dp, colors.honeyGold.copy(alpha = 0.72f)),
                             modifier = Modifier
                                 .size(48.dp)
                                 .serenePressClickable(
@@ -831,25 +897,69 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Daily Reflection Quote Preview Card (Signature Olive & Vine Arch Frame)
+        // Daily Reflection Quote Preview Card (Crisp Editorial Container Box)
         if (featuredQuote != null) {
             item {
-                val archShape = RoundedCornerShape(
-                    topStart = 96.dp,
-                    topEnd = 96.dp,
-                    bottomStart = 24.dp,
-                    bottomEnd = 24.dp,
-                )
+                val cardShape = RoundedCornerShape(28.dp)
+                val quoteBgTop = if (colors.isDarkCanvas) colors.espressoSurface else colors.cardSurface
+                val quoteBgMid = if (colors.isDarkCanvas) colors.nocturnalPlum else colors.cream.copy(alpha = 0.85f)
+                val quoteBgBottom = if (colors.isDarkCanvas) colors.espressoDark else colors.softSurface.copy(alpha = 0.72f)
+                val quoteCrownGlow = if (colors.isDarkCanvas) {
+                    colors.honeyGold.copy(alpha = 0.20f)
+                } else {
+                    colors.honeyGold.copy(alpha = 0.20f)
+                }
+                val quoteHorizonMist = if (colors.isDarkCanvas) {
+                    colors.lavender.copy(alpha = 0.16f)
+                } else {
+                    colors.softLilac.copy(alpha = 0.42f)
+                }
+                val quoteSecondaryMist = if (colors.isDarkCanvas) {
+                    colors.aquaSage.copy(alpha = 0.12f)
+                } else {
+                    colors.aquaSage.copy(alpha = 0.24f)
+                }
+                val quoteArcStroke = if (colors.isDarkCanvas) {
+                    colors.honeyGold.copy(alpha = 0.16f)
+                } else {
+                    colors.oliveGreen.copy(alpha = 0.14f)
+                }
+                val quoteBorderColor = if (colors.isDarkCanvas) {
+                    colors.honeyGold.copy(alpha = 0.44f)
+                } else {
+                    colors.oliveGreen.copy(alpha = 0.28f)
+                }
+                val quoteBadgeContainer = if (colors.isDarkCanvas) {
+                    colors.honeyGold.copy(alpha = 0.14f)
+                } else {
+                    colors.oliveGreen.copy(alpha = 0.10f)
+                }
+                val quoteBadgeBorder = if (colors.isDarkCanvas) {
+                    colors.honeyGold.copy(alpha = 0.32f)
+                } else {
+                    colors.oliveGreen.copy(alpha = 0.24f)
+                }
+                val quoteBadgeIconTint = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen
+                val quoteBadgeTextColor = if (colors.isDarkCanvas) colors.warmSandText else colors.oliveGreen
+                val quoteBodyColor = if (colors.isDarkCanvas) colors.warmSandText else colors.textPrimary
+                val quoteAuthorColor = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen
+                val quoteWatermarkColor = if (colors.isDarkCanvas) {
+                    colors.honeyGold.copy(alpha = 0.10f)
+                } else {
+                    colors.oliveGreen.copy(alpha = 0.08f)
+                }
+
                 Surface(
-                    shape = archShape,
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(1.25.dp, colors.honeyGold.copy(alpha = 0.58f)),
+                    shape = cardShape,
+                    color = quoteBgTop,
+                    shadowElevation = if (colors.isDarkCanvas) 0.dp else 2.dp,
+                    border = BorderStroke(1.25.dp, quoteBorderColor),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 216.dp)
+                        .heightIn(min = 210.dp)
                         .serenePressClickable(
                             pressedScale = 0.98f,
-                            clipShape = archShape,
+                            clipShape = cardShape,
                             onClick = {
                                 haptics.onSoftTap()
                                 onOpenQuoteDetails()
@@ -860,23 +970,86 @@ fun HomeDashboardScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 216.dp),
+                            .heightIn(min = 216.dp)
+                            .drawBehind {
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to quoteBgTop,
+                                            0.55f to quoteBgMid,
+                                            1.0f to quoteBgBottom,
+                                        ),
+                                    ),
+                                )
+                                val crownCenter = Offset(size.width * 0.5f, size.height * 0.06f)
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            quoteCrownGlow,
+                                            Color.Transparent,
+                                        ),
+                                        center = crownCenter,
+                                        radius = size.width * 0.68f,
+                                    ),
+                                )
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            quoteHorizonMist,
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * 0.12f, size.height * 0.96f),
+                                        radius = size.width * 0.56f,
+                                    ),
+                                )
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            quoteSecondaryMist,
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * 0.90f, size.height * 0.92f),
+                                        radius = size.width * 0.50f,
+                                    ),
+                                )
+                                val strokePx = 1.dp.toPx()
+                                drawCircle(
+                                    color = quoteArcStroke,
+                                    radius = size.width * 0.42f,
+                                    center = crownCenter,
+                                    style = Stroke(width = strokePx),
+                                )
+                                drawCircle(
+                                    color = quoteArcStroke.copy(alpha = quoteArcStroke.alpha * 0.55f),
+                                    radius = size.width * 0.64f,
+                                    center = crownCenter,
+                                    style = Stroke(width = strokePx),
+                                )
+                            },
                     ) {
-                        BotanicalFoliageBackdropCanvas(
-                            modifier = Modifier.matchParentSize(),
+                        Text(
+                            text = "“",
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontFamily = FrauncesFontFamily,
+                                fontWeight = FontWeight.Normal,
+                            ),
+                            color = quoteWatermarkColor,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 28.dp, top = 28.dp),
                         )
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 216.dp)
-                                .padding(start = 24.dp, end = 24.dp, top = 30.dp, bottom = 22.dp),
+                                .padding(start = 24.dp, end = 24.dp, top = 30.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = colors.nocturnalPlum.copy(alpha = 0.36f),
-                                border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.45f)),
+                                color = quoteBadgeContainer,
+                                border = BorderStroke(1.dp, quoteBadgeBorder),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -886,7 +1059,7 @@ fun HomeDashboardScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.AutoAwesome,
                                         contentDescription = null,
-                                        tint = colors.honeyGold,
+                                        tint = quoteBadgeIconTint,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
@@ -896,7 +1069,7 @@ fun HomeDashboardScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             fontFeatureSettings = "tnum",
                                         ),
-                                        color = colors.warmSandText,
+                                        color = quoteBadgeTextColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -908,28 +1081,37 @@ fun HomeDashboardScreen(
                                     fontFamily = FrauncesFontFamily,
                                     fontWeight = FontWeight.Normal,
                                 ),
-                                color = colors.warmSandText,
+                                color = quoteBodyColor,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 maxLines = 4,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = quoteAuthorColor.copy(alpha = 0.08f),
                             ) {
-                                Text(
-                                    text = featuredQuote.author,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.honeyGold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = null,
-                                    tint = colors.honeyGold,
-                                    modifier = Modifier.size(16.dp),
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = featuredQuote.author,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = quoteAuthorColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = null,
+                                        tint = quoteAuthorColor,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -989,16 +1171,17 @@ fun HomeDashboardScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = colors.cardSurface,
-                border = BorderStroke(1.dp, colors.warmBorder),
+                border = BorderStroke(0.75.dp, colors.warmBorder),
+                shadowElevation = if (colors.isDarkCanvas) 0.dp else 1.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics(mergeDescendants = true) {}
                     .serenePressClickable(
                         role = Role.Button,
                         pressedScale = 0.98f,
-                        clipShape = RoundedCornerShape(24.dp),
+                        clipShape = RoundedCornerShape(28.dp),
                         onClick = {
                             haptics.onSoftTap()
                             onOpenAppointments()
@@ -1009,17 +1192,6 @@ fun HomeDashboardScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            if (colors.isDarkCanvas) {
-                                Brush.horizontalGradient(
-                                    listOf(colors.sageContainer.copy(alpha = 0.22f), colors.cardSurface),
-                                )
-                            } else {
-                                Brush.horizontalGradient(
-                                    listOf(colors.aquaSage.copy(alpha = 0.16f), colors.cardSurface),
-                                )
-                            },
-                        )
                         .padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1034,6 +1206,7 @@ fun HomeDashboardScreen(
                                 initials = nextAppointment.doctorName.split(" ").takeLast(2).mapNotNull { it.firstOrNull() }.joinToString(""),
                                 colorIndex = nextAppointment.avatarColorIndex,
                                 size = 46.dp,
+                                drawableRes = R.drawable.lalitha_manoharan_portrait,
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -1059,35 +1232,22 @@ fun HomeDashboardScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                Text(
+                                    text = "Therapist calls via video at session time",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (colors.isDarkCanvas) colors.honeyGold else colors.oliveGreen,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.oliveGreen,
-                            border = BorderStroke(1.25.dp, colors.honeyGold.copy(alpha = 0.72f)),
-                            shadowElevation = 0.dp,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .serenePressClickable(
-                                    pressedScale = 0.93f,
-                                    clipShape = CircleShape,
-                                    onClick = {
-                                        haptics.onConfirm()
-                                        onStartVideoCall()
-                                    },
-                                )
-                                .testTag("home_join_video_call"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Videocam,
-                                    contentDescription = "Start consultation call",
-                                    tint = colors.boneWhite,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

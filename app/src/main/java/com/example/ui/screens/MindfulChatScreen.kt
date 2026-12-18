@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -10,6 +12,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -91,7 +100,6 @@ import com.example.ui.theme.SereneTheme
 @Composable
 fun MindfulChatScreen(
     viewModel: SereneViewModel,
-    onStartVideoCall: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val colors = SereneTheme.colors
@@ -100,6 +108,7 @@ fun MindfulChatScreen(
     val isSending by viewModel.isChatSending.collectAsStateWithLifecycle()
     val activePersona by viewModel.activeChatPersona.collectAsStateWithLifecycle()
     val displayName by viewModel.displayName.collectAsStateWithLifecycle()
+    val userPhotoUrl by viewModel.userPhotoUrl.collectAsStateWithLifecycle()
     val userInitials = remember(displayName) { viewModel.initialsFor(displayName) }
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -171,59 +180,81 @@ fun MindfulChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (activePersona == "Dr. Hannah Lector") {
-                            WarmInitialsAvatar(
-                                initials = "HL",
-                                colorIndex = 2,
-                                size = 44.dp,
-                            )
-                        } else {
-                            OliveVineBrandEmblem(
-                                size = 44.dp,
-                                showMedallion = true,
-                                animateFloat = true,
-                            )
+                        AnimatedContent(
+                            targetState = activePersona == "Lalitha Manoharan",
+                            transitionSpec = {
+                                (fadeIn(tween(220)) + scaleIn(
+                                    initialScale = 0.84f,
+                                    animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                                )) togetherWith (fadeOut(tween(150)) + scaleOut(targetScale = 0.88f, animationSpec = tween(150)))
+                            },
+                            label = "chat_persona_avatar",
+                        ) { isDoctor ->
+                            if (isDoctor) {
+                                WarmInitialsAvatar(
+                                    initials = "LM",
+                                    colorIndex = 2,
+                                    size = 44.dp,
+                                    drawableRes = R.drawable.lalitha_manoharan_portrait,
+                                )
+                            } else {
+                                OliveVineBrandEmblem(
+                                    size = 44.dp,
+                                    showMedallion = true,
+                                    animateFloat = true,
+                                )
+                            }
                         }
 
-                        Column(
+                        AnimatedContent(
+                            targetState = activePersona,
+                            transitionSpec = {
+                                (fadeIn(tween(220)) + slideInVertically(
+                                    animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+                                ) { it / 3 }) togetherWith (fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 3 })
+                            },
+                            label = "chat_persona_header_text",
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = activePersona,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = FrauncesFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) { persona ->
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(11.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.sage.copy(alpha = 0.28f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.5.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.sage),
-                                    )
-                                }
                                 Text(
-                                    text = if (activePersona == "Dr. Hannah Lector") "Certified Psychiatrist" else stringResource(R.string.chat_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
+                                    text = persona,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(11.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.sage.copy(alpha = 0.28f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.5.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.sage),
+                                        )
+                                    }
+                                    Text(
+                                        text = if (persona == "Lalitha Manoharan") "Clinical Therapist" else stringResource(R.string.chat_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -234,7 +265,7 @@ fun MindfulChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val isTherapistPersona = activePersona == "Dr. Hannah Lector"
+                        val isTherapistPersona = activePersona == "Lalitha Manoharan"
                         val personaPillBg by animateColorAsState(
                             targetValue = if (isTherapistPersona) {
                                 colors.softLilac.copy(alpha = if (colors.isDarkCanvas) 0.18f else 0.38f)
@@ -273,7 +304,7 @@ fun MindfulChatScreen(
                                     clipShape = RoundedCornerShape(50),
                                     onClick = {
                                         haptics.onSegmentSelect()
-                                        val next = if (isTherapistPersona) "Mindful AI" else "Dr. Hannah Lector"
+                                        val next = if (isTherapistPersona) "Mindful AI" else "Lalitha Manoharan"
                                         viewModel.switchChatPersona(next)
                                     },
                                 )
@@ -283,49 +314,29 @@ fun MindfulChatScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = if (isTherapistPersona) "AI Mode" else "Therapist",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = PlusJakartaSansFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = personaPillText,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = {
-                                haptics.onConfirm()
-                                onStartVideoCall()
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("chat_video_call_button"),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colors.oliveGreen,
-                                border = BorderStroke(1.dp, colors.honeyGold.copy(alpha = 0.72f)),
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Videocam,
-                                        contentDescription = "Start video consultation",
-                                        tint = colors.boneWhite,
-                                        modifier = Modifier.size(20.dp),
+                                AnimatedContent(
+                                    targetState = isTherapistPersona,
+                                    transitionSpec = {
+                                        (fadeIn(tween(180)) + slideInVertically(
+                                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                                        ) { if (targetState) -it / 2 else it / 2 }) togetherWith
+                                            (fadeOut(tween(120)) + slideOutVertically(tween(120)) { if (targetState) it / 2 else -it / 2 })
+                                    },
+                                    label = "chat_persona_pill_label",
+                                ) { therapistMode ->
+                                    Text(
+                                        text = if (therapistMode) "AI Mode" else "Therapist",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = PlusJakartaSansFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = personaPillText,
+                                        maxLines = 1,
                                     )
                                 }
                             }
                         }
                     }
-                }
-
-                if (!viewModel.isLiveAiEnabled) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    SampleAiNoticeBanner()
                 }
             }
             }
@@ -344,6 +355,7 @@ fun MindfulChatScreen(
                 ChatBubbleRow(
                     message = msg,
                     userInitials = userInitials,
+                    userPhotoUrl = userPhotoUrl,
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -621,13 +633,30 @@ private fun BotanicalTypingDots() {
 private fun ChatBubbleRow(
     message: ChatMessageEntity,
     userInitials: String,
+    userPhotoUrl: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = SereneTheme.colors
+    val entryProgress = remember(message.id) { Animatable(0f) }
+    LaunchedEffect(message.id) {
+        entryProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        )
+    }
+    val entryModifier = modifier.graphicsLayer {
+        val p = entryProgress.value
+        alpha = p.coerceIn(0f, 1f)
+        val scale = 0.94f + 0.06f * p
+        scaleX = scale
+        scaleY = scale
+        translationX = (1f - p) * if (message.isUser) 24f else -24f
+        translationY = (1f - p) * 10f
+    }
 
     if (message.isUser) {
         Row(
-            modifier = modifier.fillMaxWidth(),
+            modifier = entryModifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.Top,
         ) {
@@ -687,12 +716,18 @@ private fun ChatBubbleRow(
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            WarmInitialsAvatar(initials = userInitials, colorIndex = 0, size = 32.dp)
+            WarmInitialsAvatar(
+                initials = userInitials,
+                colorIndex = 0,
+                size = 32.dp,
+                photoUrl = userPhotoUrl,
+            )
         }
     } else {
-        val isDoctorSender = message.senderName.startsWith("Dr.")
+        val isDoctorSender = message.senderName.contains("Lalitha", ignoreCase = true) ||
+            message.senderName.startsWith("Dr.")
         Row(
-            modifier = modifier.fillMaxWidth(),
+            modifier = entryModifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.Top,
         ) {
@@ -701,6 +736,7 @@ private fun ChatBubbleRow(
                     initials = message.senderName.split(" ").takeLast(2).mapNotNull { it.firstOrNull() }.joinToString(""),
                     colorIndex = 2,
                     size = 32.dp,
+                    drawableRes = R.drawable.lalitha_manoharan_portrait,
                 )
             } else {
                 OliveVineBrandEmblem(

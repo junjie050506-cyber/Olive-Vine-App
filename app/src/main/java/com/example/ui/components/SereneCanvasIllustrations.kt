@@ -1883,8 +1883,8 @@ fun BotanicalFoliageBackdropCanvas(modifier: Modifier = Modifier) {
 }
 
 /**
- * Calm editorial illustrated video-consultation studio scene for Dr. Hannah Lector
- * (Certified Psychiatrist) in the Olive & Vine botanical palette, featuring warm sunlit
+ * Calm editorial illustrated video-consultation studio scene for Lalitha Manoharan
+ * (Clinical Therapist) in the Olive & Vine botanical palette, featuring warm sunlit
  * window atmosphere, sculpted tailored lapels, soft tonal shading, and gentle living presence.
  */
 @Composable
